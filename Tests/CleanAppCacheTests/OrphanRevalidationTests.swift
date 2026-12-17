@@ -283,4 +283,20 @@ final class OrphanRevalidationTests: XCTestCase {
         XCTAssertNil(result.escalation)
     }
 
+    func testRefreshedOrphanRevalidatesAfterTrashAndRestore() throws {
+        let fm = FileManager.default
+        let bin = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let item = try job()
+        let trashed = bin.appendingPathComponent(item.url.lastPathComponent)
+        try fm.moveItem(at: item.url, to: trashed)
+        try fm.moveItem(at: trashed, to: item.url)
+
+        let refreshed = try XCTUnwrap(item.refreshedAfterRestore())
+        XCTAssertTrue(valid(refreshed))
+
+        // A file modified after restore cannot be refreshed from the old scan.
+        try Data("edited".utf8).write(to: item.url)
+        XCTAssertNil(item.refreshedAfterRestore())
+    }
 }

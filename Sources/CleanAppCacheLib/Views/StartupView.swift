@@ -81,11 +81,12 @@ public struct StartupView: View {
                 // and nothing for a Cancel button to stop.
                 scanProgress: 0,
                 scanDetail: Self.scannedLocations,
-                selection: $selection,
+                selection: actionableSelection,
                 sizeFilter: $sizeFilter,
                 onScan: { viewModel.scan() },
                 onApply: {
-                    guard !viewModel.isScanning, !viewModel.isTurningOff else { return }
+                    guard !viewModel.isScanning, !viewModel.isTurningOff,
+                          !StartupViewModel.actionable(chosen).isEmpty else { return }
                     showConfirm = true
                 }
             )
@@ -150,7 +151,8 @@ public struct StartupView: View {
                            context: impact(item),
                            // Size of exactly the path printed above, so the figure
                            // is checkable in Finder. Missing program → 0 → "—".
-                           bytes: programBytes[item.id] ?? 0)
+                           bytes: programBytes[item.id] ?? 0,
+                           excludedFromSelectAll: !item.isEnabled)
         }
     }
 
@@ -176,9 +178,19 @@ public struct StartupView: View {
 
     // MARK: Selection
 
+    /// Disabled items cannot be turned off again, so keep them out of the
+    /// selection and never open an empty confirmation dialog.
+    private var actionableSelection: Binding<Set<UUID>> {
+        let enabledIDs = Set(StartupViewModel.actionable(viewModel.items).map { ScanAdapterID.uuid($0.id) })
+        return Binding(
+            get: { selection.intersection(enabledIDs) },
+            set: { selection = $0.intersection(enabledIDs) }
+        )
+    }
+
     /// No size filter to honour here — this section has none.
     private var chosen: [StartupItem] {
-        viewModel.items.filter { selection.contains(ScanAdapterID.uuid($0.id)) }
+        StartupViewModel.actionable(viewModel.items).filter { selection.contains(ScanAdapterID.uuid($0.id)) }
     }
 
     /// "Disable selected" (`startup.action`) — the apps stay where they are,

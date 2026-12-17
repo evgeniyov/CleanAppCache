@@ -273,16 +273,13 @@ public final class LargeFilesViewModel: ObservableObject {
             let restored = TrashService.restoreItems(result.trashed, recordingUndoOf: record, history: history)
             // Only the rows whose files actually came back.
             if !restored.isEmpty, let self, self.searchScope == scope, self.minSize == threshold,
-               self.scanGeneration == generation, !self.isScanning {
+               self.scanGeneration == generation, !self.isScanning, !self.isDeleting {
                 let restoredURLs = Set(restored.map(\.original))
                 let existing = Set(self.files.map(\.url))
                 self.files.append(contentsOf: toDelete.compactMap { file in
                     guard restoredURLs.contains(file.url), !existing.contains(file.url),
                           let snapshot = FileSnapshot(at: file.url), let scanned = file.snapshot,
-                          snapshot.device == scanned.device, snapshot.inode == scanned.inode,
-                          snapshot.mode == scanned.mode, snapshot.size == scanned.size,
-                          snapshot.modifiedSeconds == scanned.modifiedSeconds,
-                          snapshot.modifiedNanoseconds == scanned.modifiedNanoseconds else { return nil }
+                          scanned.matchesAfterRestore(snapshot) else { return nil }
                     // Moving the original file updates its change time.
                     return LargeFile(url: file.url, size: file.size, modified: file.modified, accessed: file.accessed,
                                      isDeletable: file.isDeletable, snapshot: snapshot)
@@ -346,6 +343,7 @@ public final class LargeFilesViewModel: ObservableObject {
     /// Stops an in-flight scan. Without this the only way out of a whole-disk
     /// scan was to quit the app, and leaving the tab left it running orphaned.
     public func cancelScan() {
+        guard isScanning || scanTask != nil || findTask != nil else { return }
         scanGeneration = UUID()
         findTask?.cancel()
         findTask = nil

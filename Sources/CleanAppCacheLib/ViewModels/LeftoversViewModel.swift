@@ -70,16 +70,20 @@ public final class LeftoversViewModel: ObservableObject {
             }
             let record = CleanupHistory.shared.log(.leftovers, items: result.count, trashedBytes: result.freedBytes)
             TrashService.presentToast(result) { [weak self] in
-                let n = TrashService.restore(result.trashed, recordingUndoOf: record)
-                if n > 0, let self, self.scanGeneration == generation, !self.isScanning, !self.isDeleting {
+                let restored = TrashService.restoreItems(result.trashed, recordingUndoOf: record, history: .shared)
+                if !restored.isEmpty, let self, self.scanGeneration == generation, !self.isScanning, !self.isDeleting {
+                    let restoredURLs = Set(restored.map(\.original))
                     self.groups = before.compactMap { group in
-                        let files = group.files.filter { !RemovalCheck.isMissing($0.url) }
+                        let files = group.files.compactMap { file -> LeftoverFile? in
+                            if restoredURLs.contains(file.url) { return file.refreshedAfterRestore() }
+                            return RemovalCheck.isMissing(file.url) ? nil : file
+                        }
                         guard !files.isEmpty else { return nil }
                         return LeftoverGroup(id: group.id, displayName: group.displayName, files: files,
                                              totalBytes: files.reduce(0) { $0 + $1.size }, uncertain: group.uncertain)
                     }
                 }
-                TrashService.presentRestore(n)
+                TrashService.presentRestore(restored.count)
             }
         }
     }

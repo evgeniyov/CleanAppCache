@@ -81,4 +81,35 @@ final class LargeFileRevalidationTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: held), "scanned contents")
         XCTAssertTrue(history.records.isEmpty)
     }
+
+    func testIdleCancelScanDoesNotBlockUndoRestoration() async throws {
+        let fm = FileManager.default
+        let root = try scratch()
+        let bin = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let file = try scannedFile("movie.mov", in: root)
+        let history = CleanupHistory(directory: root)
+        let vm = LargeFilesViewModel(trash: { urls, validation in
+            TrashService.trash(urls, validationObstacle: .changedSinceScan, validation: validation, mover: { url in
+                let destination = bin.appendingPathComponent(url.lastPathComponent)
+                try FileManager.default.moveItem(at: url, to: destination)
+                return destination
+            })
+        }, history: history)
+        vm.files = [file]
+        vm.selected = [file.id]
+
+        let previousToasts = Set(ToastCenter.shared.toasts.map(\.id))
+        await vm.deleteSelected()
+        XCTAssertTrue(vm.files.isEmpty)
+
+        // Switching tabs calls `cancelScan()` while idle; Undo must still restore the row.
+        vm.cancelScan()
+
+        let undo = try XCTUnwrap(ToastCenter.shared.toasts.first {
+            !previousToasts.contains($0.id) && $0.action != nil
+        })
+        ToastCenter.shared.runAction(undo)
+        XCTAssertEqual(vm.files.map(\.url), [file.url])
+    }
 }

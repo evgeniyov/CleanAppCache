@@ -32,4 +32,29 @@ final class AppsViewModelTests: XCTestCase {
         XCTAssertEqual(update, 0.25)
         XCTAssertEqual(vm.loadProgress, 0.25)
     }
+
+    @MainActor
+    func testCancellingInitialScanResetsHasScannedAndBlocksRescanWhileUninstalling() async {
+        let starts = AsyncStream<CheckedContinuation<[InstalledApp], Never>>.makeStream()
+        let vm = AppsViewModel { _ in
+            await withCheckedContinuation { continuation in
+                starts.continuation.yield(continuation)
+            }
+        }
+        var scans = starts.stream.makeAsyncIterator()
+        vm.loadApps()
+        guard let first = await scans.next() else { return XCTFail("Initial scan did not start") }
+        defer { first.resume(returning: []) }
+        XCTAssertTrue(vm.hasScanned)
+        XCTAssertTrue(vm.isLoading)
+
+        vm.cancelScan()
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertFalse(vm.hasScanned)
+
+        vm.isUninstalling = true
+        vm.loadApps()
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertFalse(vm.hasScanned)
+    }
 }

@@ -204,6 +204,7 @@ public final class DuplicatesViewModel: ObservableObject {
     }
 
     public func cancelScan() {
+        guard isScanning || scanTask != nil || scanFlag != nil else { return }
         scanGeneration = UUID()
         scanTask?.cancel()
         scanTask = nil
@@ -254,6 +255,7 @@ public final class DuplicatesViewModel: ObservableObject {
         let selection = selectedForDeletion
         let previousGroups = groups
         let previousDuration = result?.duration ?? 0
+        let previousSkipped = result?.skipped ?? ScanSkipSummary()
         let previousGeneration = scanGeneration
         let previousScope = scope
         let previousThreshold = minSize
@@ -323,8 +325,9 @@ public final class DuplicatesViewModel: ObservableObject {
             if let mover { return TrashService.trash(toDelete, validation: validation, mover: mover) }
             return TrashService.trash(toDelete, validation: validation)
         }.value
-        let trashedPaths = Set(res.trashed.map { $0.original.path })
-        await invalidateStorage(res.trashed.map(\.original))
+        let goneURLs = res.trashed.map(\.original) + res.alreadyGone
+        let trashedPaths = Set(goneURLs.map(\.path))
+        await invalidateStorage(goneURLs)
 
         groups = groups.compactMap { group in
             let remaining = group.files.filter { !trashedPaths.contains($0.url.path) }
@@ -332,7 +335,7 @@ public final class DuplicatesViewModel: ObservableObject {
             return DuplicateGroup(size: group.size, files: remaining)
         }
         selectedForDeletion.removeAll()
-        result = DuplicateScanResult(groups: groups, duration: previousDuration)
+        result = DuplicateScanResult(groups: groups, duration: previousDuration, skipped: previousSkipped)
         isDeleting = false
 
         let record = history.log(.duplicates, items: res.count, trashedBytes: res.freedBytes)
@@ -357,7 +360,7 @@ public final class DuplicatesViewModel: ObservableObject {
                     }
                 }.value
                 self.groups = restoredGroups
-                self.result = DuplicateScanResult(groups: restoredGroups, duration: previousDuration)
+                self.result = DuplicateScanResult(groups: restoredGroups, duration: previousDuration, skipped: previousSkipped)
                 self.isDeleting = false
             }
         }

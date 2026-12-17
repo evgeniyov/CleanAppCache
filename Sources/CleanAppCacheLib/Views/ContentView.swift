@@ -280,7 +280,8 @@ public struct ContentView: View {
             }
         case .security:
             SidebarCounter(vm: appState.securityViewModel) { (vm: SecurityViewModel) -> String? in
-                vm.hasRun ? String(vm.score) : nil
+                guard vm.hasRun, !vm.isRunning, vm.checks.contains(where: { $0.status != .unknown }) else { return nil }
+                return String(vm.score)
             }
         case .smartCleanup:
             SidebarCounter(vm: appState.dashboardViewModel) { (vm: DashboardViewModel) -> String? in

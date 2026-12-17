@@ -43,6 +43,19 @@ public struct OrphanItem: Identifiable, Sendable {
     public var needsAdmin: Bool { scope != .userAgent }
     public var scopeKey: String { "orphan.scope.\(scope.rawValue)" }
     public var reasonKey: String { "orphan.reason.\(reason.rawValue)" }
+
+    func refreshedAfterRestore() -> Self? {
+        guard let scanned = scanIdentity, let current = FileSnapshot(at: url),
+              scanned.matchesAfterRestore(current),
+              let physical = scannedPhysicalURL,
+              physical == url.standardizedFileURL.resolvingSymlinksInPath(),
+              let currentParent = FileSnapshot(at: physical.deletingLastPathComponent()),
+              scannedParentIdentity?.isSameObject(as: currentParent) == true else { return nil }
+        var refreshed = self
+        refreshed.scanIdentity = current
+        refreshed.scannedParentIdentity = currentParent
+        return refreshed
+    }
     public var formattedSize: String {
         Fmt.bytes(Int64(size))
     }

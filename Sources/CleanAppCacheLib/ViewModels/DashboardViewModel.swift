@@ -581,7 +581,10 @@ public final class DashboardViewModel: ObservableObject {
             let blocked = Set(r.blocked)
             failed += r.failed.filter { !blocked.contains($0) }
             for url in r.failed { obstacles[url] = r.obstacles[url] }
-            escalation = escalation ?? r.escalation
+            if let deleteOutcome = r.escalation,
+               escalation == nil || deleteOutcome == .cancelled || deleteOutcome == .automationDenied {
+                escalation = deleteOutcome
+            }
         }
 
         cleaningProgress = 1.0

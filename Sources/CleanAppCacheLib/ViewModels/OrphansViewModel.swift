@@ -44,16 +44,24 @@ public final class OrphansViewModel: ObservableObject {
                                                            allowing: [.launchdJob],
                                                            validationObstacle: .changedSinceScan, validation: validation)
             let gone = Set(result.trashed.map(\.original) + result.alreadyGone)
+            if !gone.isEmpty {
+                await StorageManager.shared.invalidate(deleted: Array(gone))
+            }
             let before = self.items
             self.items.removeAll { gone.contains($0.url) }
             let record = CleanupHistory.shared.log(.orphans, items: result.count, trashedBytes: result.freedBytes)
             TrashService.presentToast(result) { [weak self] in
-                let n = TrashService.restore(result.trashed, recordingUndoOf: record)
-                if n > 0, let self, self.scanGeneration == generation, !self.isScanning, !self.isDeleting {
+                let restored = TrashService.restoreItems(result.trashed, recordingUndoOf: record, history: .shared)
+                if !restored.isEmpty, let self, self.scanGeneration == generation, !self.isScanning, !self.isDeleting {
+                    let restoredURLs = Set(restored.map(\.original))
                     let existing = Set(self.items.map(\.url))
-                    self.items.append(contentsOf: before.filter { !existing.contains($0.url) && !RemovalCheck.isMissing($0.url) })
+                    self.items.append(contentsOf: before.compactMap { item -> OrphanItem? in
+                        guard !existing.contains(item.url) else { return nil }
+                        if restoredURLs.contains(item.url) { return item.refreshedAfterRestore() }
+                        return RemovalCheck.isMissing(item.url) ? nil : item
+                    })
                 }
-                TrashService.presentRestore(n)
+                TrashService.presentRestore(restored.count)
             }
         }
     }

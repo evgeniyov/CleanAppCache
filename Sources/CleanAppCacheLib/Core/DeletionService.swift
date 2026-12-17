@@ -29,6 +29,26 @@ struct RemovalIdentity: Equatable, Sendable {
         }
     }
 
+    private init(object: FileSnapshot, parent: URL, parentObject: FileSnapshot,
+                 checksBundleInfo: Bool, bundleInfoDigest: String?) {
+        self.object = object
+        self.parent = parent
+        self.parentObject = parentObject
+        self.checksBundleInfo = checksBundleInfo
+        self.bundleInfoDigest = bundleInfoDigest
+    }
+
+    func refreshedAfterRestore(at url: URL) -> Self? {
+        guard !checksBundleInfo,
+              Self.physicalParent(of: url) == parent,
+              let restoredParent = FileSnapshot(at: parent),
+              parentObject.isSameObject(as: restoredParent),
+              let restoredObject = FileSnapshot(at: url),
+              object.matchesAfterRestore(restoredObject) else { return nil }
+        return Self(object: restoredObject, parent: parent, parentObject: restoredParent,
+                    checksBundleInfo: false, bundleInfoDigest: nil)
+    }
+
     func matches(_ url: URL) -> Bool {
         guard Self.physicalParent(of: url) == parent,
               parentObject.isSameObject(at: parent), object.isSameObject(at: url) else { return false }

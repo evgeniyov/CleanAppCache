@@ -68,6 +68,7 @@ public final class AppsViewModel: ObservableObject {
 
     /// Starts loading the app list (used by the Scan / Rescan button).
     public func loadApps() {
+        guard !isUninstalling, !isBatchWorking, !isPreparing else { return }
         scanTask?.cancel()
         let generation = UUID()
         scanGeneration = generation
@@ -99,6 +100,7 @@ public final class AppsViewModel: ObservableObject {
         scanTask?.cancel()
         scanGeneration = UUID()
         scanTask = nil
+        if isLoading && apps.isEmpty { hasScanned = false }
         isLoading = false
     }
 

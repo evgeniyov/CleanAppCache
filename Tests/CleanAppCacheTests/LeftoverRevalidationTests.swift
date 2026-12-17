@@ -141,4 +141,34 @@ final class LeftoverRevalidationTests: XCTestCase {
             installationIsCurrent: { false }, applicationExists: { _ in false })
         XCTAssertFalse(missing(chosen.files[0].url))
     }
+
+    func testRefreshedLeftoverRevalidatesAfterTrashAndRestore() throws {
+        let fm = FileManager.default
+        let bin = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+
+        let chosen = try group()
+        let file = try XCTUnwrap(chosen.files.first)
+        let dirURL = root.appendingPathComponent("com.cacfixture.removed")
+        try fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        try Data("cache".utf8).write(to: dirURL.appendingPathComponent("entry"))
+        let dirFile = LeftoverFile(url: dirURL, locationKey: "leftovers.loc.caches", size: 5)
+
+        for item in [file, dirFile] {
+            let trashed = bin.appendingPathComponent(item.url.lastPathComponent)
+            try fm.moveItem(at: item.url, to: trashed)
+            try fm.moveItem(at: trashed, to: item.url)
+            let refreshed = try XCTUnwrap(item.refreshedAfterRestore())
+            let refreshedGroup = LeftoverGroup(id: chosen.id, displayName: chosen.displayName,
+                                               files: [refreshed], totalBytes: refreshed.size)
+            XCTAssertTrue(validator(refreshedGroup)(item.url))
+        }
+
+        // A file edited after restore must be rejected rather than refreshed.
+        let editedTrash = bin.appendingPathComponent("edited.plist")
+        try fm.moveItem(at: file.url, to: editedTrash)
+        try fm.moveItem(at: editedTrash, to: file.url)
+        try Data("changed after restore".utf8).write(to: file.url)
+        XCTAssertNil(file.refreshedAfterRestore())
+    }
 }

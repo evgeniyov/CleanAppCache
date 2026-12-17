@@ -19,7 +19,6 @@ public struct SystemJunkView: View {
     @EnvironmentObject private var loc: Localizer
     @EnvironmentObject private var viewModel: SystemJunkViewModel
 
-    @State private var selection: Set<UUID> = []
     /// Each section has its own size filter; it is never shared between sections.
     @State private var sizeFilter: ScanSizeFilter = .all
     @State private var showCleanConfirm = false
@@ -40,11 +39,12 @@ public struct SystemJunkView: View {
                                hasScanned: viewModel.hasScanned,
                                isScanning: viewModel.isScanning,
                                scanDetail: viewModel.currentScan,
-                               selection: $selection,
+                               selection: $viewModel.selected,
                                sizeFilter: $sizeFilter,
                                onScan: { viewModel.scan() },
                                onApply: { showCleanConfirm = true },
                                skipped: viewModel.skipped)
+                    .disabled(viewModel.isCleaning)
             }
         }
         .background(Palette.background)
@@ -52,10 +52,6 @@ public struct SystemJunkView: View {
         .onChange(of: viewModel.isScanning) { scanning in
             guard !scanning else { return }
             hasFullDiskAccess = FullDiskAccess.isGranted()
-            // The view model pre-selects the safe categories at the end of every
-            // scan; without this the work it did would be invisible, because the
-            // selection the screen renders is the one owned here.
-            selection = viewModel.selected
         }
         .confirmationDialog(
             loc.f("cleanup.confirmTitleFmt", Fmt.plural("plural.items", chosen.count)),
@@ -137,7 +133,7 @@ public struct SystemJunkView: View {
     /// and cleaning one it hid would delete something the user cannot see.
     private var chosen: [SystemJunkEntry] {
         viewModel.entries.filter {
-            selection.contains($0.id) && $0.totalSize >= sizeFilter.minimumBytes
+            viewModel.selected.contains($0.id) && $0.totalSize >= sizeFilter.minimumBytes
         }
     }
 
@@ -149,9 +145,6 @@ public struct SystemJunkView: View {
         viewModel.selected = Set(chosen.map(\.id))
         Task {
             await viewModel.clean()
-            // What survives the clean is what failed; it stays selected so the
-            // retry is one click away.
-            selection = viewModel.selected
         }
     }
 }

@@ -39,4 +39,12 @@ struct FileSnapshot: Equatable, Sendable {
     func isSameObject(as other: Self) -> Bool {
         device == other.device && inode == other.inode && mode & S_IFMT == other.mode & S_IFMT
     }
+
+    /// Matches a file whose contents and metadata are unchanged except `ctime`,
+    /// which moving to the Trash and back updates.
+    func matchesAfterRestore(_ current: Self) -> Bool {
+        device == current.device && inode == current.inode && mode == current.mode &&
+            size == current.size && modifiedSeconds == current.modifiedSeconds &&
+            modifiedNanoseconds == current.modifiedNanoseconds
+    }
 }

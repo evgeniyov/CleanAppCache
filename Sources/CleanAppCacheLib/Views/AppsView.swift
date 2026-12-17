@@ -58,10 +58,6 @@ public struct AppsView: View {
     @State private var sort: AppSort = .size
     @State private var ascending = false
     @State private var staleOnly = false
-
-    /// Set by Cancel so the idle state shows instead of the progress, until
-    /// the next scan starts.
-    @State private var scanCancelled = false
     /// Probed in `onAppear`: `FullDiskAccess.isGranted()` opens a file, and
     /// `body` runs on every keystroke in the search field.
     @State private var hasFullDiskAccess = true
@@ -135,6 +131,7 @@ public struct AppsView: View {
                     // repeat it stays reachable once there is a list.
                     Button(loc.s("common.rescan")) { startScan() }
                         .buttonStyle(.secondaryAction)
+                        .disabled(viewModel.isUninstalling || viewModel.isBatchWorking || viewModel.isPreparing)
                         .fixedSize()
                 }
             }
@@ -172,7 +169,7 @@ public struct AppsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading && !scanCancelled {
+        if viewModel.isLoading {
             state(.scanning(
                 percent: viewModel.loadProgress,
                 category: loc.s("apps.scanning"),
@@ -182,7 +179,7 @@ public struct AppsView: View {
                 path: "",
                 cancel: { cancelScan() }
             ))
-        } else if !viewModel.hasScanned || (scanCancelled && viewModel.apps.isEmpty) {
+        } else if !viewModel.hasScanned {
             if hasFullDiskAccess {
                 state(.idle(section: loc.s("apps.title"),
                             willFind: loc.s("apps.idle"),
@@ -226,15 +223,11 @@ public struct AppsView: View {
         staleOnly = false
     }
 
-    /// Starts (or restarts) the scan. Clears the local cancel flag first so a
-    /// cancelled scan is not stuck showing the idle state.
     private func startScan() {
-        scanCancelled = false
         viewModel.loadApps()
     }
 
     private func cancelScan() {
-        scanCancelled = true
         viewModel.cancelScan()
     }
 

@@ -17,7 +17,6 @@ public struct DeveloperView: View {
     @EnvironmentObject private var loc: Localizer
     @EnvironmentObject private var viewModel: DeveloperViewModel
 
-    @State private var selection: Set<UUID> = []
     /// Each section keeps its own size filter; it is not shared between sections.
     @State private var sizeFilter: ScanSizeFilter = .all
     @State private var showCleanConfirm = false
@@ -38,12 +37,13 @@ public struct DeveloperView: View {
                                hasScanned: hasScanned,
                                isScanning: isScanning,
                                scanDetail: viewModel.currentScan,
-                               selection: $selection,
+                               selection: selectionBinding,
                                sizeFilter: $sizeFilter,
                                onScan: { scan() },
                                onApply: { showCleanConfirm = true },
                                selectedBytes: chosenBytes,
                                skipped: viewModel.skippedProjects)
+                    .disabled(viewModel.isCleaning)
             }
         }
         .background(Palette.background)
@@ -51,10 +51,6 @@ public struct DeveloperView: View {
         .onChange(of: viewModel.isLoading) { loading in
             guard !loading else { return }
             hasFullDiskAccess = FullDiskAccess.isGranted()
-            // The view model pre-selects the safe caches at the end of every
-            // cache scan. Project artifacts are never auto-selected — deleting
-            // one costs a rebuild — so the merged selection starts there.
-            selection = viewModel.selected
         }
         .confirmationDialog(
             loc.f("cleanup.confirmTitleFmt", Fmt.plural("plural.items", chosenCaches.count + chosenProjects.count)),
@@ -149,15 +145,27 @@ public struct DeveloperView: View {
     /// The totals are recalculated under the size filter, so the action has to obey
     /// it too: the bottom bar counts only the rows the filter left on screen,
     /// and deleting one it hid would remove something the user cannot see.
+    private var selectionBinding: Binding<Set<UUID>> {
+        Binding(
+            get: { viewModel.selected.union(viewModel.selectedProjects) },
+            set: { updated in
+                let cacheIDs = Set(viewModel.items.map(\.id))
+                let projectIDs = Set(viewModel.projects.map(\.id))
+                viewModel.selected = updated.intersection(cacheIDs)
+                viewModel.selectedProjects = updated.intersection(projectIDs)
+            }
+        )
+    }
+
     private var chosenCaches: [DevJunkItem] {
         viewModel.items.filter {
-            selection.contains($0.id) && $0.size >= sizeFilter.minimumBytes
+            viewModel.selected.contains($0.id) && $0.size >= sizeFilter.minimumBytes
         }
     }
 
     private var chosenProjects: [ProjectArtifact] {
         viewModel.projects.filter {
-            selection.contains($0.id) && $0.size >= sizeFilter.minimumBytes
+            viewModel.selectedProjects.contains($0.id) && $0.size >= sizeFilter.minimumBytes
         }
     }
 
@@ -194,9 +202,6 @@ public struct DeveloperView: View {
         Task {
             await viewModel.clean()
             await viewModel.cleanProjects()
-            // What survives is what failed; it stays selected so the retry is
-            // one click away.
-            selection = viewModel.selected.union(viewModel.selectedProjects)
         }
     }
 }

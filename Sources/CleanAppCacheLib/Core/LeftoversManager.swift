@@ -15,6 +15,11 @@ public struct LeftoverFile: Identifiable, Sendable {
         self.removalIdentity = removalIdentity ?? RemovalIdentity(at: url)
     }
 
+    func refreshedAfterRestore() -> Self? {
+        guard let refreshed = removalIdentity?.refreshedAfterRestore(at: url) else { return nil }
+        return LeftoverFile(url: url, locationKey: locationKey, size: size, removalIdentity: refreshed)
+    }
+
     public var formattedSize: String {
         Fmt.bytes(Int64(size))
     }
