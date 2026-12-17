@@ -93,7 +93,7 @@ struct StorageSnapshot: Codable, Equatable, Sendable {
             case .folder, .remainder:
                 members = []
             }
-            return Category(key: StorageCategory.from(rawName: row.name).rawValue, bytes: row.bytes,
+            return Category(key: row.category.rawValue, bytes: row.bytes,
                             partial: row.isResidual || row.isPartial || !row.sizeKnown, members: members)
         }
         let unreadable = Set(breakdown.flatMap { $0.accessIssues.map(\.path) })

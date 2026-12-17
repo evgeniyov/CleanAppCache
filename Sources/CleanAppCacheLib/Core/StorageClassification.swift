@@ -2,11 +2,27 @@ import Foundation
 
 enum StorageClassification {
     struct Target: Sendable {
+        let category: StorageCategory
         let name: String
-        let icon: String
         let url: URL
         var grouped = false
         var enumerationIssue: StorageAccessIssue? = nil
+
+        init(category: StorageCategory, url: URL, grouped: Bool = false, enumerationIssue: StorageAccessIssue? = nil) {
+            self.category = category
+            self.name = category.rawValue
+            self.url = url
+            self.grouped = grouped
+            self.enumerationIssue = enumerationIssue
+        }
+
+        init(name: String, url: URL, grouped: Bool = false, enumerationIssue: StorageAccessIssue? = nil) {
+            self.category = StorageCategory.from(rawName: name)
+            self.name = name
+            self.url = url
+            self.grouped = grouped
+            self.enumerationIssue = enumerationIssue
+        }
     }
 
     struct Measurement: Codable, Sendable {
@@ -19,25 +35,29 @@ enum StorageClassification {
         var accessDenied: Bool { issues.contains { $0.reasonKey == "detail.accessDenied" } }
     }
 
-    private static let homeFolders: [String: (String, String)] = [
-        "Documents": ("Documents", "doc.text.fill"),
-        "Downloads": ("Downloads", "arrow.down.circle.fill"),
-        "Desktop": ("Desktop", "desktopcomputer"),
-        "Movies": ("Movies", "film.fill"),
-        "Music": ("Music", "music.note"),
-        "Pictures": ("Pictures", "photo.fill")
+    private static let homeFolders: [String: StorageCategory] = [
+        "Documents": .documents,
+        "Downloads": .downloads,
+        "Desktop": .desktop,
+        "Movies": .movies,
+        "Music": .music,
+        "Pictures": .pictures
     ]
 
-    private static let libraryFolders: [String: (String, String)] = [
-        "Caches": ("User Caches", "archivebox.fill"),
-        "Logs": ("User Logs", "doc.text.magnifyingglass"),
-        "Application Support": ("Application Support", "folder.fill"),
-        "Mobile Documents": ("iCloud Drive", "icloud.fill"),
-        "Developer": ("Developer", "hammer.fill"),
-        "Containers": ("Containers", "shippingbox.fill"),
-        "Group Containers": ("Containers", "shippingbox.fill"),
-        "Mail": ("Mail and Messages", "envelope.fill"),
-        "Messages": ("Mail and Messages", "envelope.fill")
+    private static let libraryFolders: [String: StorageCategory] = [
+        "Caches": .userCaches,
+        "Logs": .userLogs,
+        "Application Support": .applicationSupport,
+        "Mobile Documents": .iCloudDrive,
+        "Developer": .developer,
+        "Containers": .containers,
+        "Group Containers": .containers,
+        "Mail": .mailMessages,
+        "Messages": .mailMessages
+    ]
+
+    private static let groupedLibraryCategories: Set<StorageCategory> = [
+        .containers, .mailMessages, .otherLibrary
     ]
 
     static func fixedFolderPaths(home: URL) -> [URL] {
@@ -102,25 +122,25 @@ enum StorageClassification {
                 }
             }
 
-            let category: (String, String)
+            let category: StorageCategory
             let grouped: Bool
             if name == "Applications" && (parent == root || parent == homePath) {
-                category = ("Applications", "app.fill")
+                category = .applications
                 grouped = true
             } else if parent == homePath, let folder = homeFolders[name] {
                 category = folder
                 grouped = !isDirectory
             } else if parent == library || path == library {
-                category = libraryFolders[name] ?? ("Other Library", "books.vertical.fill")
-                grouped = !isDirectory || ["Containers", "Mail and Messages", "Other Library"].contains(category.0)
+                category = libraryFolders[name] ?? .otherLibrary
+                grouped = !isDirectory || groupedLibraryCategories.contains(category)
             } else if parent == homePath || path == homePath {
-                category = name.hasPrefix(".") ? ("Hidden folders", "eye.slash.fill") : ("Your folders", "folder.fill")
+                category = name.hasPrefix(".") ? .hiddenFolders : .yourFolders
                 grouped = true
             } else {
-                category = ("System Data", "internaldrive.fill")
+                category = .systemData
                 grouped = true
             }
-            return [Target(name: category.0, icon: category.1, url: displayURL, grouped: grouped,
+            return [Target(category: category, url: displayURL, grouped: grouped,
                            enumerationIssue: enumerationIssue)]
         }
         return disjoint(visit(volume))
@@ -260,14 +280,14 @@ enum StorageClassification {
             }
             let contents: StorageBreakdown.Contents = first.grouped || members.count > 1
                 ? .group(members) : .folder(first.url.path)
-            return StorageBreakdown(name: first.name, icon: first.icon, contents: contents,
+            return StorageBreakdown(category: first.category, name: first.name, contents: contents,
                                     bytes: sum(members.map(\.size)), total: total,
                                     sizeKnown: members.contains(where: \.sizeKnown),
                                     isPartial: members.contains(where: \.isPartial), accessIssues: members.flatMap(\.accessIssues))
         }
         var rows = folderRows
         if let volumes {
-            rows.append(StorageBreakdown(name: "macOS and Service Volumes", icon: "internaldrive.fill",
+            rows.append(StorageBreakdown(category: .serviceVolumes,
                                          contents: .volumes(volumes.members), bytes: sum(volumes.members.compactMap(\.bytes)),
                                          total: total, sizeKnown: !volumes.isPartial || volumes.members.contains { $0.bytes != nil },
                                          isPartial: volumes.isPartial))
@@ -281,7 +301,7 @@ enum StorageClassification {
         } else if known < used {
             let reason: StorageBreakdown.RemainderReason = measurement.accessDenied && !hasFullDiskAccess
                 ? .protected : .unmeasured
-            rows.append(StorageBreakdown(name: reason.rawValue, icon: "questionmark.folder.fill",
+            rows.append(StorageBreakdown(category: .other, name: reason.rawValue,
                                          contents: .remainder(reason), bytes: used - known, total: total,
                                          sizeKnown: true, isPartial: false, accessIssues: measurement.issues))
         }

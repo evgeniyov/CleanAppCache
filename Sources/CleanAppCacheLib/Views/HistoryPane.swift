@@ -661,20 +661,20 @@ public struct HistoryPane: View {
 
 // MARK: - Section colour
 //
-// The History mapping reuses six of the eleven category hues rather than
-// introducing colours of its own, so each source resolves onto the palette entry
-// that already carries its value; everything else is the neutral "other" hue.
+// The History mapping reuses storage category hues rather than introducing
+// colours of its own, so each source resolves onto a named category entry
+// instead of a positional palette index.
 
 private extension CleanupRecord.Source {
     @MainActor var sectionColor: Color {
         switch self {
-        case .smartCleanup:            return Palette.accent        // #6C63E0
-        case .developer:               return Palette.breakdown(1)  // #4A8FD8
-        case .systemJunk:              return Palette.breakdown(2)  // #C77BC0
-        case .trash:                   return Palette.breakdown(5)  // #D2372B
-        case .largeFiles:              return Palette.breakdown(3)  // #3F8A6B
-        case .duplicates:              return Palette.breakdown(10) // #B08A3F
-        case .uninstaller, .leftovers, .orphans: return Palette.breakdown(8)  // #9A9AA2
+        case .smartCleanup:            return Palette.accent                   // #6C63E0
+        case .developer:               return StorageCategory.applications.color // #4A8FD8
+        case .systemJunk:              return StorageCategory.movies.color       // #C77BC0
+        case .trash:                   return StorageCategory.userCaches.color   // #D2372B
+        case .largeFiles:              return StorageCategory.pictures.color     // #3F8A6B
+        case .duplicates:              return StorageCategory.userLogs.color     // #B08A3F
+        case .uninstaller, .leftovers, .orphans: return StorageCategory.desktop.color // #9A9AA2
         }
     }
 }

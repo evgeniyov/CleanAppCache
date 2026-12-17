@@ -108,7 +108,7 @@ public struct DesignTokens: Sendable {
 
     // MARK: Categories
 
-    /// Eleven storage categories, in the order `StorageCategory` declares them.
+    /// Storage categories, in the order `StorageCategory` declares them.
     public let breakdown: [Color]
     /// Six file kinds on the Large Files screen.
     public let fileKinds: [Color]
@@ -253,8 +253,8 @@ public extension AppTheme {
         riskPermanentBar: Color(hex: 0xDB8B82),
         toastDot:        Color(hex: 0x4ADE80),
 
-        // The eleven category hues are mid-tone by construction and
-        // hold their identity on either ground, so they do not fork.
+        // Storage category hues are mid-tone by construction and hold their
+        // identity on either ground, so they do not fork.
         breakdown: StorageCategory.lightPalette,
         fileKinds: FileKind.lightPalette,
 
@@ -282,7 +282,6 @@ public enum StorageCategory: String, CaseIterable, Sendable {
     case music        = "Music"
     case documents    = "Documents"
     case desktop      = "Desktop"
-    case userApps     = "User Apps"
     case userLogs     = "User Logs"
     case applicationSupport = "Application Support"
     case containers   = "Containers"
@@ -300,30 +299,35 @@ public enum StorageCategory: String, CaseIterable, Sendable {
     /// them instead of introducing a parallel set.
     public var titleKey: String { "bk." + rawValue }
 
+    /// Exhaustive per-category hue so adding or reordering a case is a compile
+    /// error rather than a silent palette shift.
+    var lightColor: Color {
+        switch self {
+        case .other:              return Color(hex: 0x8C86E8)
+        case .applications:       return Color(hex: 0x4A8FD8)
+        case .movies:             return Color(hex: 0xC77BC0)
+        case .pictures:           return Color(hex: 0x3F8A6B)
+        case .downloads:          return Color(hex: 0x8B7BE8)
+        case .userCaches:         return Color(hex: 0xD2372B)
+        case .music:              return Color(hex: 0x6C63E0)
+        case .documents:          return Color(hex: 0x9A833F)
+        case .desktop:            return Color(hex: 0x9A9AA2)
+        case .userLogs:           return Color(hex: 0xB08A3F)
+        case .applicationSupport: return Color(hex: 0x526ECC)
+        case .containers:         return Color(hex: 0xBA6C46)
+        case .developer:          return Color(hex: 0x7B56B0)
+        case .mailMessages:       return Color(hex: 0xBB5678)
+        case .iCloudDrive:        return Color(hex: 0x398FB5)
+        case .otherLibrary:       return Color(hex: 0xA56B90)
+        case .yourFolders:        return Color(hex: 0x278777)
+        case .hiddenFolders:      return Color(hex: 0xBA813C)
+        case .systemData:         return Color(hex: 0x65788F)
+        case .serviceVolumes:     return Color(hex: 0x666799)
+        }
+    }
+
     /// Category hues, in `allCases` order.
-    static let lightPalette: [Color] = [
-        Color(hex: 0x8C86E8),  // Other
-        Color(hex: 0x4A8FD8),  // Applications
-        Color(hex: 0xC77BC0),  // Movies
-        Color(hex: 0x3F8A6B),  // Pictures
-        Color(hex: 0x8B7BE8),  // Downloads
-        Color(hex: 0xD2372B),  // User Caches
-        Color(hex: 0x6C63E0),  // Music
-        Color(hex: 0x9A833F),  // Documents
-        Color(hex: 0x9A9AA2),  // Desktop
-        Color(hex: 0x4AA0A0),  // User Apps
-        Color(hex: 0xB08A3F),  // User Logs
-        Color(hex: 0x526ECC),  // Application Support
-        Color(hex: 0xBA6C46),  // Containers
-        Color(hex: 0x7B56B0),  // Developer
-        Color(hex: 0xBB5678),  // Mail and Messages
-        Color(hex: 0x398FB5),  // iCloud Drive
-        Color(hex: 0xA56B90),  // Other Library
-        Color(hex: 0x278777),  // Your folders
-        Color(hex: 0xBA813C),  // Hidden folders
-        Color(hex: 0x65788F),  // System Data
-        Color(hex: 0x666799),  // macOS and Service Volumes
-    ]
+    static let lightPalette: [Color] = allCases.map(\.lightColor)
 
     var paletteIndex: Int {
         Self.allCases.firstIndex(of: self) ?? 0
@@ -439,12 +443,6 @@ public enum Palette {
     @MainActor public static var heroDark: Color { tokens.heroDark }
     @MainActor public static var heroDarkText: Color { tokens.heroDarkText }
     @MainActor public static var heroDarkSecondary: Color { tokens.heroDarkSecondary }
-
-    /// Segment colour of the storage distribution strip. Index wraps.
-    @MainActor public static func breakdown(_ index: Int) -> Color {
-        let set = tokens.breakdown
-        return set[((index % set.count) + set.count) % set.count]
-    }
 
     /// Share bar inside a table: the accent when the row is selected, the light
     /// accent otherwise.

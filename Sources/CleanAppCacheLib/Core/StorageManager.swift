@@ -81,6 +81,7 @@ public struct StorageInfo: Sendable {
 
 public struct StorageBreakdown: Identifiable, Sendable {
     public let id = UUID()
+    public let category: StorageCategory
     public let name: String
     public let icon: String
     public let bytes: UInt64
@@ -91,7 +92,7 @@ public struct StorageBreakdown: Identifiable, Sendable {
         case remainder(RemainderReason)
     }
 
-    enum RemainderReason: String, Sendable {
+    enum RemainderReason: String, CaseIterable, Sendable {
         case protected = "Protected Space"
         case unmeasured = "Unmeasured Space"
     }
@@ -138,9 +139,10 @@ public struct StorageBreakdown: Identifiable, Sendable {
     public internal(set) var reconciled: Bool
     public let accessIssues: [StorageAccessIssue]
 
-    public init(name: String, icon: String, bytes: UInt64, path: String, percentOfTotal: Double,
+    public init(name: String, icon: String = "", bytes: UInt64, path: String, percentOfTotal: Double,
                 sizeKnown: Bool = true, isPartial: Bool = false, isResidual: Bool = false,
                 reconciled: Bool = true, accessIssues: [StorageAccessIssue] = []) {
+        self.category = isResidual ? .other : StorageCategory.from(rawName: name)
         self.name = name
         self.icon = icon
         self.bytes = bytes
@@ -152,10 +154,11 @@ public struct StorageBreakdown: Identifiable, Sendable {
         self.accessIssues = accessIssues
     }
 
-    init(name: String, icon: String, contents: Contents, bytes: UInt64, total: UInt64,
+    init(category: StorageCategory, name: String? = nil, contents: Contents, bytes: UInt64, total: UInt64,
          sizeKnown: Bool, isPartial: Bool, accessIssues: [StorageAccessIssue] = []) {
-        self.name = name
-        self.icon = icon
+        self.category = category
+        self.name = name ?? category.rawValue
+        self.icon = ""
         self.contents = contents
         self.bytes = bytes
         self.percentOfTotal = total > 0 ? Double(bytes) / Double(total) : 0

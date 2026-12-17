@@ -214,7 +214,7 @@ public struct StorageView: View {
             // a reason the user can act on, so name it.
             StateView(.noAccess(
                 missing: loc.s("storage.unableRead"),
-                openSettings: { openPrivacySettings() },
+                openSettings: { FullDiskAccess.openSettings() },
                 scanAnyway: { viewModel.reloadStorageInfo() }
             ))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -368,7 +368,6 @@ public struct StorageView: View {
 
     private func categoryRow(_ item: StorageBreakdown, info: StorageInfo,
                              spec: TableSpec) -> some View {
-        let category = StorageCategory.from(rawName: item.name)
         let isPicked = picked == item.id
         // The share is measured against the largest row, not against the sum.
         let peak = rows.first?.bytes ?? 1
@@ -379,7 +378,7 @@ public struct StorageView: View {
                         selectionColor: Palette.pickedRow,
                         accessibility: loc.name(item.name),
                         action: { pick(item) }) {
-            CategorySwatch(color: category.color)
+            CategorySwatch(color: item.category.color)
                 .column(spec, "swatch")
 
             Text(loc.name(item.name))
@@ -390,7 +389,7 @@ public struct StorageView: View {
                 .column(spec, "name")
 
             ShareBar(fraction: peak > 0 ? Double(item.bytes) / Double(peak) : 0,
-                     color: category.color)
+                     color: item.category.color)
                 .column(spec, "share")
 
             Text(item.sizeKnown ? (item.isPartial && !item.isResidual ? "≥ " : "") + size.joined : Fmt.none)
@@ -546,7 +545,7 @@ public struct StorageView: View {
             StorageBarSegment(
                 name: loc.name(item.name),
                 bytes: item.bytes,
-                color: StorageCategory.from(rawName: item.name).color,
+                color: item.category.color,
                 breakdownID: item.id
             )
         }
@@ -563,12 +562,6 @@ public struct StorageView: View {
             ))
         }
         return segs
-    }
-
-    private func openPrivacySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
-        else { return }
-        NSWorkspace.shared.open(url)
     }
 }
 

@@ -259,7 +259,6 @@
 
 /* Storage breakdown category names */
 "bk.Applications" = "Приложения";
-"bk.User Apps" = "Приложения пользователя";
 "bk.Documents" = "Документы";
 "bk.Downloads" = "Загрузки";
 "bk.Desktop" = "Рабочий стол";

@@ -15,12 +15,12 @@ final class StorageClassificationTests: XCTestCase {
     private func target(_ name: String) throws -> StorageClassification.Target {
         let url = scratch.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return .init(name: name, icon: "folder", url: url)
+        return .init(name: name, url: url)
     }
 
     func testFoldersAreDisjointAndResidualHasNoRoot() throws {
         let apps = try target("Applications"), docs = try target("Documents")
-        let nested = StorageClassification.Target(name: "Nested apps", icon: "folder", url: docs.url.appendingPathComponent("Example.app"))
+        let nested = StorageClassification.Target(name: "Nested apps", url: docs.url.appendingPathComponent("Example.app"))
         let roots = StorageClassification.disjoint([apps, docs, nested, docs])
         XCTAssertEqual(roots.count, 2)
         let measured = StorageClassification.Measurement(bytes: [apps.url.path: 200, docs.url.path: 300])
@@ -66,7 +66,7 @@ final class StorageClassificationTests: XCTestCase {
         XCTAssertLessThan(total, 131072, "hard link and external symlink must not add file allocation twice")
         let linkedRoot = scratch.appendingPathComponent("symlink-category")
         try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: outside.url)
-        let link = await StorageClassification.measure([.init(name: "linked", icon: "folder", url: linkedRoot)], volume: scratch)
+        let link = await StorageClassification.measure([.init(name: "linked", url: linkedRoot)], volume: scratch)
         XCTAssertFalse(link.partial)
         XCTAssertLessThan(try XCTUnwrap(link.bytes[linkedRoot.path]), 131072)
     }
@@ -76,8 +76,8 @@ final class StorageClassificationTests: XCTestCase {
         let second = scratch.appendingPathComponent("second-link")
         try Data(repeating: 67, count: 65536).write(to: first)
         try FileManager.default.linkItem(at: first, to: second)
-        let result = await StorageClassification.measure([.init(name: "first", icon: "doc", url: first),
-                                                          .init(name: "second", icon: "doc", url: second)],
+        let result = await StorageClassification.measure([.init(name: "first", url: first),
+                                                          .init(name: "second", url: second)],
                                                          volume: scratch)
         XCTAssertFalse(result.partial)
         XCTAssertTrue(result.issues.isEmpty)
@@ -87,7 +87,7 @@ final class StorageClassificationTests: XCTestCase {
 
     func testAbsentFolderIsKnownEmptyAndMalformedOutputCannotForgeTargets() async throws {
         let missing = scratch.appendingPathComponent("missing")
-        let result = await StorageClassification.measure([.init(name: "missing", icon: "folder", url: missing)], volume: scratch)
+        let result = await StorageClassification.measure([.init(name: "missing", url: missing)], volume: scratch)
         XCTAssertEqual(result.bytes[missing.path], 0)
         let text = "bad\t\(missing.path)\n18446744073709551615\t\(missing.path)\n99\t/forged\n0\t\(missing.path)\n"
         XCTAssertEqual(StorageClassification.parse(Data(text.utf8), roots: [missing]), [missing.path: 0])

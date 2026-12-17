@@ -56,4 +56,19 @@ final class DesignInvariantsTests: XCTestCase {
             \(hits.joined(separator: "\n"))
             """)
     }
+
+    func testEveryStorageCategoryAndRemainderIsLocalizedInBothLanguages() throws {
+        let resources = sourcesDirectory.appendingPathComponent("CleanAppCacheLib/Resources")
+        let keys = StorageCategory.allCases.map(\.titleKey)
+            + StorageBreakdown.RemainderReason.allCases.map { "bk." + $0.rawValue }
+        for language in ["en", "ru"] {
+            let file = resources.appendingPathComponent("\(language).lproj/Localizable.strings")
+            let strings = try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String],
+                                        "could not parse \(file.path)")
+            for key in keys {
+                XCTAssertNotNil(strings[key], "\(language): missing localization for \(key)")
+            }
+        }
+        XCTAssertEqual(StorageCategory.lightPalette.count, StorageCategory.allCases.count)
+    }
 }

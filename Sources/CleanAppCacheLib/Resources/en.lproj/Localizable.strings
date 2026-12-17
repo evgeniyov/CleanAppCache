@@ -259,7 +259,6 @@
 
 /* Storage breakdown category names */
 "bk.Applications" = "Applications";
-"bk.User Apps" = "User Apps";
 "bk.Documents" = "Documents";
 "bk.Downloads" = "Downloads";
 "bk.Desktop" = "Desktop";
