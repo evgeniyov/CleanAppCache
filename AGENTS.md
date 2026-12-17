@@ -34,12 +34,13 @@ These instructions apply to coding agents in this repository. Human contributors
 - `CleanAppCacheTests` depends on `CleanAppCacheLib`.
 - The app uses MVVM. `AppState.shared` holds the long-lived view models.
 
-### Navigation (`Views/ContentView.swift`, `NavGroup` / `Screen`)
-- **System**: `storage`, `systemData`, `monitor`, `history`, `security`
-- **Cleanup**: `smartCleanup`, `systemJunk`, `developer`, `privacy`,
-  `largeFiles`, `duplicates`
-- **Uninstaller**: `apps`, `leftovers`, `orphans`, `startup`
-- `settings` opens from the sidebar footer. The app opens on `storage`.
+### Navigation (`Views/ContentView.swift`, `NavHub` / `Screen`)
+- **Overview**: `overview`
+- **Storage**: `storage`, `systemData`, `largeFiles`, `duplicates`
+- **Cleanup**: `smartCleanup`, `systemJunk`, `developer`, `privacy`
+- **Apps**: `apps`, `leftovers`, `orphans`, `startup`
+- **System**: `monitor`, `security`, `history`
+- `settings` opens from the sidebar footer below the disk gauge. The app opens on `overview`. Multi-screen hubs switch between their child screens with a top `SegmentedControl`.
 
 ### Theming and invariants
 - `AppTheme` (`Design/ThemeManager.swift`) has two options, `light` (default) and `dark`.

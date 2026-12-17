@@ -6,6 +6,42 @@ section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 
 ## Unreleased
 
+## 0.9.5 — 2026-12-17
+
+### Changed
+
+- Reorganized navigation into five sidebar hubs with SF Symbols (`Overview`,
+  `Storage`, `Cleanup`, `Apps`, `System`) plus a disk gauge and `Settings` in
+  the sidebar footer. Multi-screen hubs switch between child screens with a top
+  segmented bar.
+- Added the `Overview` landing screen with free space, cleanable total,
+  snapshot count, security status, disk distribution bar, quick actions and
+  recent cleanups.
+- Updated the light and dark themes to native macOS blue accents and a
+  dedicated sidebar background.
+- Replaced the scanner placeholder on an empty History screen with a dedicated
+  empty-journal state.
+- Consolidated storage category colors, display order and localization keys
+  into a typed `StorageCategory` model.
+
+### Fixed
+
+- Leftovers and Orphans can remove an item again after you restore it from the
+  Trash with Undo.
+- Cancelling an idle scan in Large Files or Duplicates no longer clears rows
+  restored by Undo.
+- System Junk and Developer keep row selection synchronized with their view
+  models across rescans and cleanups.
+- Uninstaller preserves its scanned app list when cancelling an idle scan and
+  skips background reloads while an uninstall is in progress.
+- Startup no longer opens an empty confirmation dialog when no items are
+  selected to turn off.
+- Duplicates keeps already-gone and skipped rows accurate during deletion.
+- Smart Cleanup reports Finder-escalated removals accurately in its completion
+  summary.
+- Storage invalidates cached measurements after Orphans removal and Undo, and
+  the Security badge updates after a scan.
+
 ## 0.9.4 — 2026-11-22
 
 ### Added
