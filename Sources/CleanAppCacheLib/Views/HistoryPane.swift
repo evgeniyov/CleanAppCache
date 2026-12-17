@@ -594,13 +594,29 @@ public struct HistoryPane: View {
     // MARK: Empty state
 
     private var emptyState: some View {
-        // The journal never scans anything itself, so `.idle` is the state that
-        // fits, and its action hands the user to the screen that fills it.
-        StateView(.idle(section: loc.s("history.show"),
-                        willFind: loc.s("history.emptyDesc"),
-                        scan: { open(.smartCleanup) }))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .card()
+        VStack(spacing: 12) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(Palette.textTertiary)
+                .accessibilityHidden(true)
+
+            Text(loc.s("history.emptyTitle"))
+                .font(Typo.text(16, weight: .semibold))
+                .foregroundStyle(Palette.textPrimary)
+
+            Text(loc.s("history.emptyDesc"))
+                .font(Typo.body)
+                .foregroundStyle(Palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+
+            Button(loc.s("history.openCleanup")) { open(.smartCleanup) }
+                .buttonStyle(.primaryAction)
+                .padding(.top, 4)
+        }
+        .padding(Metric.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .card()
     }
 
     // MARK: Figures
@@ -665,7 +681,7 @@ public struct HistoryPane: View {
 // colours of its own, so each source resolves onto a named category entry
 // instead of a positional palette index.
 
-private extension CleanupRecord.Source {
+extension CleanupRecord.Source {
     @MainActor var sectionColor: Color {
         switch self {
         case .smartCleanup:            return Palette.accent                   // #6C63E0

@@ -28,19 +28,36 @@ public final class AppState: ObservableObject {
     @Published public var largeFilesViewModel = LargeFilesViewModel()
     @Published public var duplicatesViewModel = DuplicatesViewModel()
 
-    /// Which screen is on. Navigation is one level deep, so a single value is
-    /// enough — there is no separate section/tab pair.
-    ///
-    /// Shared here rather than kept as `@State` private to `ContentView`: without
-    /// that no screen could send the user anywhere, and Storage's "go and clean
-    /// up" button would have nothing to write to. Sharing the selection is what
-    /// lets a screen end in a next step instead of a dead end.
+    /// Active screen. Hubs group related screens under one sidebar entry while
+    /// preserving direct navigation to every individual destination.
     @Published public var screen: Screen = Screen.initial
+    private var lastScreenByHub: [NavHub: Screen] = [:]
 
-    /// Show a specific screen.
+    /// Show a specific screen and remember it as its hub's active tab.
     public func open(_ screen: Screen) {
         self.screen = screen
+        if let hub = screen.hub {
+            lastScreenByHub[hub] = screen
+        }
     }
 
-    private init() {}
+    /// Open a top-level hub, restoring its last visited tab or returning to its
+    /// primary screen when already inside that hub.
+    public func open(hub: NavHub) {
+        if screen.hub == hub {
+            let primary = hub.primaryScreen
+            screen = primary
+            lastScreenByHub[hub] = primary
+        } else {
+            let target = lastScreenByHub[hub] ?? hub.primaryScreen
+            screen = target
+            lastScreenByHub[hub] = target
+        }
+    }
+
+    private init() {
+        if let hub = screen.hub {
+            lastScreenByHub[hub] = screen
+        }
+    }
 }

@@ -1239,3 +1239,23 @@
 "storage.changes.noChanges" = "No changes above the measurement threshold.";
 "settings.dailyStorage.title" = "Daily background measurement";
 "settings.dailyStorage.detail" = "Measure disk usage at low priority while CleanAppCache is running.";
+
+/* Navigation hubs & Overview */
+"hub.overview" = "Overview";
+"hub.storage" = "Storage";
+"hub.storage.breakdown" = "Breakdown";
+"hub.cleanup" = "Cleanup";
+"hub.apps" = "Apps";
+"hub.system" = "System";
+"overview.quickScan" = "Quick Scan";
+"overview.openStorage" = "Open Storage";
+"overview.actions.title" = "Quick actions";
+"overview.action.cleanup" = "Caches, logs, temporary files, and Trash";
+"overview.action.developer" = "Xcode, Docker, uv caches, and project builds";
+"overview.action.largeFiles" = "Find oversized files and exact duplicates";
+"overview.action.apps" = "Uninstall apps, leftovers, orphans, and startup items";
+"overview.action.monitor" = "Live CPU, memory, GPU, sensors, and processes";
+"overview.recent.title" = "Recent cleanups";
+"overview.viewHistory" = "View all";
+"history.emptyTitle" = "No cleanups recorded yet";
+"history.openCleanup" = "Open Smart Cleanup";

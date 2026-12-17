@@ -1240,3 +1240,23 @@
 "storage.changes.noChanges" = "Нет изменений выше порога измерения.";
 "settings.dailyStorage.title" = "Ежедневный замер в фоне";
 "settings.dailyStorage.detail" = "Измерять занятое место с низким приоритетом, пока CleanAppCache запущен.";
+
+/* Navigation hubs & Overview */
+"hub.overview" = "Обзор";
+"hub.storage" = "Диск";
+"hub.storage.breakdown" = "Структура";
+"hub.cleanup" = "Очистка";
+"hub.apps" = "Приложения";
+"hub.system" = "Система";
+"overview.quickScan" = "Быстрая проверка";
+"overview.openStorage" = "Открыть Диск";
+"overview.actions.title" = "Быстрые действия";
+"overview.action.cleanup" = "Кэши, логи, временные файлы и Корзина";
+"overview.action.developer" = "Кэши Xcode, Docker, uv и сборки проектов";
+"overview.action.largeFiles" = "Поиск крупных файлов и точных дубликатов";
+"overview.action.apps" = "Удаление приложений, остатков, сирот и автозапуска";
+"overview.action.monitor" = "Загрузка CPU, памяти, GPU, датчики и процессы";
+"overview.recent.title" = "Недавние очистки";
+"overview.viewHistory" = "Вся история";
+"history.emptyTitle" = "Очисток пока не было";
+"history.openCleanup" = "Открыть Умную очистку";

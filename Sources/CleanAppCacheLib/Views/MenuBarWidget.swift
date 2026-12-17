@@ -1275,8 +1275,8 @@ public struct MenuBarPopover: View {
     }
 
     private func openMain(section: Screen? = nil) {
-        // `menubar.open` lands on Storage, the same screen the app opens on.
-        AppState.shared.open(section ?? .storage)
+        // `menubar.open` lands on Overview, the same screen the app opens on.
+        AppState.shared.open(section ?? .overview)
         // Policy flip alone in this turn — on macOS 14+ activation is
         // cooperative, and activating in the same turn as the flip out of
         // `.accessory` raises the window while the previous app keeps the

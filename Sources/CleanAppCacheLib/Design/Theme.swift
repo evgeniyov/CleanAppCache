@@ -18,7 +18,9 @@ public struct DesignTokens: Sendable {
 
     /// Content area behind the cards.
     public let background: Color
-    /// Sidebar, cards, tables.
+    /// Sidebar ground behind navigation hubs.
+    public let sidebarBackground: Color
+    /// Cards, tables, top segmented strip.
     public let surfaceRaised: Color
     /// Search fields, secondary buttons, segment tracks.
     public let surfaceControl: Color
@@ -133,34 +135,35 @@ public extension AppTheme {
     var tokens: DesignTokens { self == .light ? Self.lightTokens : Self.darkTokens }
 
     private static let lightTokens = DesignTokens(
-        background:      Color(hex: 0xF6F6F4),
+        background:      Color(hex: 0xF5F5F7),
+        sidebarBackground: Color(hex: 0xECECEF),
         surfaceRaised:   Color(hex: 0xFFFFFF),
-        surfaceControl:  Color(hex: 0xF6F6F4),
-        surfaceFooter:   Color(hex: 0xFBFBF9),
-        selectedRow:     Color(hex: 0xFBFBFE),
-        pickedRow:       Color(hex: 0xF7F7FB),
-        borderStrong:    Color(hex: 0xE2E2DE),
-        borderHairline:  Color(hex: 0xEFEFEC),
-        rowDivider:      Color(hex: 0xF4F4F1),
+        surfaceControl:  Color(hex: 0xEAEAEF),
+        surfaceFooter:   Color(hex: 0xF7F7F9),
+        selectedRow:     Color(hex: 0xF2F7FF),
+        pickedRow:       Color(hex: 0xEDF4FF),
+        borderStrong:    Color(hex: 0xDDDDE2),
+        borderHairline:  Color(hex: 0xEAEAEE),
+        rowDivider:      Color(hex: 0xF0F0F4),
         checkboxBorder:  Color(hex: 0x87878E),
         toggleOff:       Color(hex: 0x87878E),
-        barUsedNeutral:  Color(hex: 0xD5D5CE),
-        freeSegment:     Color(hex: 0xE4E4DF),
+        barUsedNeutral:  Color(hex: 0xD2D2D8),
+        freeSegment:     Color(hex: 0xE2E2E7),
 
-        textPrimary:     Color(hex: 0x16161A),
-        textNav:         Color(hex: 0x3A3A42),
-        textSecondary:   Color(hex: 0x6A6A72),
+        textPrimary:     Color(hex: 0x1D1D1F),
+        textNav:         Color(hex: 0x3A3A3F),
+        textSecondary:   Color(hex: 0x63636A),
         // Small paths and headers need text contrast even on tinted rows.
-        textTertiary:    Color(hex: 0x6B6B73),
+        textTertiary:    Color(hex: 0x6E6E76),
 
-        accent:          Color(hex: 0x6C63E0),
-        accentText:      Color(hex: 0x5249C4),
-        accentTint:      Color(hex: 0xEEEDFC),
-        accentBorder:    Color(hex: 0xCFCBF6),
-        accentBarLight:  Color(hex: 0xB9B5EE),
-        accentChildBar:  Color(hex: 0xC6C2F2),
-        accentDisabled:  Color(hex: 0xC9C6EC),
-        accentOnDark:    Color(hex: 0xA79FF5),
+        accent:          Color(hex: 0x007AFF),
+        accentText:      Color(hex: 0x0062CC),
+        accentTint:      Color(hex: 0xE6F1FF),
+        accentBorder:    Color(hex: 0xB8D9FF),
+        accentBarLight:  Color(hex: 0x80BDFF),
+        accentChildBar:  Color(hex: 0xA6D0FF),
+        accentDisabled:  Color(hex: 0xB8D9FF),
+        accentOnDark:    Color(hex: 0x64AEFF),
 
         successFill:     Color(hex: 0x2E9E52),
         successTint:     Color(hex: 0xE9F6EE),
@@ -199,15 +202,16 @@ public extension AppTheme {
     // Every ground is lifted ~5–6 L* and the white softened, capping body text
     // at ~13:1 while all twenty measured WCAG pairs stay above their thresholds.
     private static let darkTokens = DesignTokens(
-        background:      Color(hex: 0x1E1E23),
-        surfaceRaised:   Color(hex: 0x26262C),
-        surfaceControl:  Color(hex: 0x2E2E36),
-        surfaceFooter:   Color(hex: 0x2A2A31),
-        selectedRow:     Color(hex: 0x2B2A3C),
-        pickedRow:       Color(hex: 0x302E44),
-        borderStrong:    Color(hex: 0x3C3C46),
-        borderHairline:  Color(hex: 0x35353E),
-        rowDivider:      Color(hex: 0x2E2E36),
+        background:      Color(hex: 0x1C1C1F),
+        sidebarBackground: Color(hex: 0x161619),
+        surfaceRaised:   Color(hex: 0x242428),
+        surfaceControl:  Color(hex: 0x2D2D33),
+        surfaceFooter:   Color(hex: 0x28282D),
+        selectedRow:     Color(hex: 0x222B3A),
+        pickedRow:       Color(hex: 0x263245),
+        borderStrong:    Color(hex: 0x3A3A42),
+        borderHairline:  Color(hex: 0x303038),
+        rowDivider:      Color(hex: 0x2B2B32),
         // 3.57:1 on `surfaceRaised` — the border is the only thing that says
         // "checkbox", and the off-track is the only thing behind the knob.
         checkboxBorder:  Color(hex: 0x7A7A8C),
@@ -222,17 +226,14 @@ public extension AppTheme {
         // as the rest of the ladder (R = G, B = R + 12).
         textTertiary:    Color(hex: 0x9A9AA6),
 
-        // The light accent: a white 13pt label on a lifted #7B72F0 would be
-        // 3.8:1; on this it is 4.7:1, and as a fill it still clears 3:1 on
-        // a card (3.2:1 on the graphite `surfaceRaised`).
-        accent:          Color(hex: 0x6C63E0),
-        accentText:      Color(hex: 0xA79FF5),
-        accentTint:      Color(hex: 0x2A2745),
-        accentBorder:    Color(hex: 0x3E3870),
-        accentBarLight:  Color(hex: 0x5A52A8),
-        accentChildBar:  Color(hex: 0x4A4390),
-        accentDisabled:  Color(hex: 0x474169),
-        accentOnDark:    Color(hex: 0xA79FF5),
+        accent:          Color(hex: 0x0A84FF),
+        accentText:      Color(hex: 0x64B0FF),
+        accentTint:      Color(hex: 0x1A2D45),
+        accentBorder:    Color(hex: 0x2B4C75),
+        accentBarLight:  Color(hex: 0x3A78BD),
+        accentChildBar:  Color(hex: 0x2F639C),
+        accentDisabled:  Color(hex: 0x274161),
+        accentOnDark:    Color(hex: 0x64B0FF),
 
         successFill:     Color(hex: 0x2E9E52),
         successTint:     Color(hex: 0x1E3226),
@@ -391,6 +392,7 @@ public enum Palette {
 
     // Surfaces
     @MainActor public static var background: Color { tokens.background }
+    @MainActor public static var sidebarBackground: Color { tokens.sidebarBackground }
     @MainActor public static var surfaceRaised: Color { tokens.surfaceRaised }
     @MainActor public static var surfaceControl: Color { tokens.surfaceControl }
     @MainActor public static var surfaceFooter: Color { tokens.surfaceFooter }
@@ -488,8 +490,8 @@ public enum Metric {
     public static let rowGap: CGFloat = 12
 
     // Sidebar.
-    public static let sidebar: CGFloat = 236
-    public static let sidebarRow: CGFloat = 36
+    public static let sidebar: CGFloat = 216
+    public static let sidebarRow: CGFloat = 34
     public static let sidebarGroupHeader: CGFloat = 30
     public static let sidebarSettingsRow: CGFloat = 32
 
@@ -1263,6 +1265,7 @@ public struct SegmentedControl<Value: Hashable>: View {
             .background(
                 RoundedRectangle(cornerRadius: Metric.segment, style: .continuous)
                     .fill(isOn ? Palette.surfaceRaised : Color.clear)
+                    .shadow(color: isOn ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 1)
             )
             .contentShape(Rectangle())
         }

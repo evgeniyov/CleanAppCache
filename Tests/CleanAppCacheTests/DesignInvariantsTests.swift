@@ -71,4 +71,29 @@ final class DesignInvariantsTests: XCTestCase {
         }
         XCTAssertEqual(StorageCategory.lightPalette.count, StorageCategory.allCases.count)
     }
+
+    func testEveryNavHubAndScreenIsWiredAndLocalized() throws {
+        let resources = sourcesDirectory.appendingPathComponent("CleanAppCacheLib/Resources")
+        let allHubScreens = NavHub.allCases.flatMap(\.screens)
+        let nonSettings = Screen.allCases.filter { $0 != .settings }
+        XCTAssertEqual(Set(allHubScreens), Set(nonSettings), "every non-settings screen must belong to a hub")
+        XCTAssertEqual(allHubScreens.count, nonSettings.count, "no screen may appear in two hubs")
+        for hub in NavHub.allCases {
+            XCTAssertTrue(hub.screens.contains(hub.primaryScreen))
+            for screen in hub.screens {
+                XCTAssertEqual(screen.hub, hub)
+            }
+        }
+        XCTAssertNil(Screen.settings.hub)
+
+        let keys = NavHub.allCases.map(\.titleKey) + Screen.allCases.map(\.titleKey)
+        for language in ["en", "ru"] {
+            let file = resources.appendingPathComponent("\(language).lproj/Localizable.strings")
+            let strings = try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String],
+                                        "could not parse \(file.path)")
+            for key in keys {
+                XCTAssertNotNil(strings[key], "\(language): missing navigation localization for \(key)")
+            }
+        }
+    }
 }

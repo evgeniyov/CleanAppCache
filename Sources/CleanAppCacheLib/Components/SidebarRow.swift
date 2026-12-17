@@ -2,44 +2,13 @@ import SwiftUI
 
 // MARK: - Sidebar
 //
-// Navigation is one flat level: three groups, every item always visible.
-// Nothing expands, nothing collapses, and the section itself is not clickable —
-// it is a label. An active item is an `accentTint` plate at radius 8.
+// Five top-level hubs with SF Symbol icons, plus Settings in the footer.
+// Active rows use a solid macOS accent pill with white glyph and label.
 
-/// Group label above a run of items — 30pt, 11/600, tertiary, tracking 0.3.
-///
-/// It is a control, not a caption: a group opens its first item, so clicking
-/// the Cleanup group opens Smart Cleanup.
-struct SidebarGroupHeader: View {
-    let title: String
-    /// 4 above the first group, 12 above the rest.
-    let isFirst: Bool
-    var compact = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 0) {
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.3)
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: compact ? Metric.tapTarget : Metric.sidebarGroupHeader)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.top, compact ? (isFirst ? 0 : 4) : (isFirst ? 4 : 12))
-    }
-}
-
-/// Navigation item — 36pt, 13pt. Active: weight 600, `accentText` on
-/// `accentTint`, radius 8.
+/// Navigation hub item — 34pt, SF Symbol + 13pt title + optional trailing badge.
 struct SidebarItemRow<Badge: View>: View {
     let title: String
+    let icon: String
     let isSelected: Bool
     let rowHeight: CGFloat
     let action: () -> Void
@@ -47,10 +16,11 @@ struct SidebarItemRow<Badge: View>: View {
 
     @State private var hovered = false
 
-    init(title: String, isSelected: Bool, rowHeight: CGFloat = Metric.sidebarRow,
+    init(title: String, icon: String, isSelected: Bool, rowHeight: CGFloat = Metric.sidebarRow,
          action: @escaping () -> Void,
          @ViewBuilder badge: () -> Badge) {
         self.title = title
+        self.icon = icon
         self.isSelected = isSelected
         self.rowHeight = rowHeight
         self.action = action
@@ -59,10 +29,15 @@ struct SidebarItemRow<Badge: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: 9) {
+                Image(systemName: icon)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(isSelected ? Color.white : Palette.accent)
+                    .frame(width: 18, alignment: .center)
+                    .accessibilityHidden(true)
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Palette.accentText : Palette.textNav)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Color.white : Palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 badge
@@ -82,34 +57,37 @@ struct SidebarItemRow<Badge: View>: View {
     }
 
     private var background: Color {
-        if isSelected { return Palette.accentTint }
-        return hovered ? Palette.surfaceControl : .clear
+        if isSelected { return Palette.accent }
+        return hovered ? Palette.surfaceRaised.opacity(0.65) : .clear
     }
 }
 
 extension SidebarItemRow where Badge == EmptyView {
-    init(title: String, isSelected: Bool, rowHeight: CGFloat = Metric.sidebarRow, action: @escaping () -> Void) {
-        self.init(title: title, isSelected: isSelected, rowHeight: rowHeight, action: action) { EmptyView() }
+    init(title: String, icon: String, isSelected: Bool, rowHeight: CGFloat = Metric.sidebarRow, action: @escaping () -> Void) {
+        self.init(title: title, icon: icon, isSelected: isSelected, rowHeight: rowHeight, action: action) { EmptyView() }
     }
 }
 
-/// Counter at the trailing edge of an item — 11pt SF Mono, tertiary.
+/// Counter at the trailing edge of a hub row — 11pt SF Mono.
 ///
 /// Generic over the view model so each badge observes exactly one object: the
-/// sidebar must not re-render because an unrelated scanner published a change,
-/// and `MonitorViewModel` in particular ticks every second.
-///
-/// `value` returns nil until the section has been scanned — the sidebar shows
-/// nothing rather than a zero that reads as "nothing to clean here".
+/// sidebar must not re-render because an unrelated scanner published a change.
 struct SidebarCounter<VM: ObservableObject>: View {
     @ObservedObject var vm: VM
+    let isSelected: Bool
     let value: (VM) -> String?
+
+    init(vm: VM, isSelected: Bool = false, value: @escaping (VM) -> String?) {
+        self.vm = vm
+        self.isSelected = isSelected
+        self.value = value
+    }
 
     var body: some View {
         if let text = value(vm) {
             Text(text)
-                .font(Typo.numeric(11, weight: .regular))
-                .foregroundStyle(Palette.textTertiary)
+                .font(Typo.numeric(11, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.white.opacity(0.88) : Palette.textTertiary)
                 .lineLimit(1)
                 .fixedSize()
         }
