@@ -900,6 +900,7 @@
 /* Monitor — screen strings */
 "monitor.subtitle.coresFmt" = "%1$@: %2$d производительных + %3$d энергоэффективных";
 "monitor.axis.spanFmt" = "−%@ мин";
+"monitor.axis.hour" = "−1 ч";
 "monitor.col.cpu" = "ЦП";
 "monitor.col.memory" = "Память";
 "monitor.col.shareCpu" = "Доля ЦП";

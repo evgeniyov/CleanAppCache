@@ -4,14 +4,13 @@ import SwiftUI
 @MainActor
 public final class MonitorViewModel: ObservableObject {
     @Published public var snapshot: SystemSnapshot?
+    /// Wall-clock timestamp of the most recent sample, anchoring the chart's
+    /// right edge ("now").
+    @Published public private(set) var lastSampleDate: Date?
 
-    // Rolling histories for sparklines (most-recent last).
-    @Published public var cpuHistory: [Double] = []
-    @Published public var memHistory: [Double] = []
-    @Published public var netDownHistory: [Double] = []
-    @Published public var netUpHistory: [Double] = []
-    @Published public var diskHistory: [Double] = []
-    @Published public var gpuHistory: [Double] = []
+    /// Shared timestamped history store (up to one hour), also fed by the
+    /// menu-bar sampler while the Monitor screen is closed.
+    public let historyStore: MonitorHistoryStore
 
     /// Processes pre-grouped once per sample. Views read this instead of calling
     /// `groupProcesses` inside `body` (which re-bucketed on every SwiftUI render).
@@ -36,12 +35,7 @@ public final class MonitorViewModel: ObservableObject {
     /// screen.
     @Published public private(set) var gpuTempSupported = true
 
-    /// How many points to keep — 300 @ 2 s ≈ the last 10 minutes. The sparkline
-    /// paths handle a few hundred points without breaking a sweat.
-    private let historyLength = 300
     private let interval: TimeInterval = 2.0
-    /// Persist histories every N ticks so graphs survive relaunches.
-    private var ticksSinceSave = 0
 
     private let monitor = SystemMonitor.shared
     private var timer: Timer?
@@ -59,22 +53,24 @@ public final class MonitorViewModel: ObservableObject {
     private let sampleQueue = DispatchQueue(label: "cleanappcache.monitor.sample", qos: .utility)
     private var sampling = false
     private var samplingGeneration = UUID()
-    private let persistHistory: Bool
 
     private let sampleOverride: (@Sendable () -> (SystemSnapshot, Bool))?
 
     public convenience init() {
-        self.init(machineInfo: SystemMonitor.shared.machineInfo(), sample: nil, loadHistory: true)
+        self.init(machineInfo: SystemMonitor.shared.machineInfo(),
+                  sample: nil,
+                  historyStore: .shared)
     }
 
-    init(machineInfo: MachineInfo, sample: (@Sendable () -> (SystemSnapshot, Bool))?, loadHistory: Bool = false) {
+    init(machineInfo: MachineInfo,
+         sample: (@Sendable () -> (SystemSnapshot, Bool))?,
+         historyStore: MonitorHistoryStore? = nil) {
         self.sampleOverride = sample
-        self.persistHistory = loadHistory
+        self.historyStore = historyStore ?? MonitorHistoryStore(fileURL: nil, observeLifecycle: false)
         // Resolve static facts once, before the background sampler starts, so the
         // shared monitor is never read from the MainActor and the background queue
         // at the same time.
         self.machineInfo = machineInfo
-        if loadHistory { loadHistories() }
     }
 
     public func start() {
@@ -86,16 +82,21 @@ public final class MonitorViewModel: ObservableObject {
     public func stop() {
         isRunning = false
         pause()
-        saveHistories()    // graphs survive tab switches and relaunches
+        historyStore.saveIfDirty()
     }
 
     /// Follows the visibility of the window the screen is in. Hiding pauses
-    /// the sampler without saving; showing again takes a sample at once, so the
-    /// screen does not sit on a reading from before it was covered.
+    /// the sampler and flushes pending history; showing again takes a sample at
+    /// once so the screen does not sit on a reading from before it was covered.
     public func setVisible(_ visible: Bool) {
         guard visible != isVisible else { return }
         isVisible = visible
-        if visible { resumeIfNeeded() } else { pause() }
+        if visible {
+            resumeIfNeeded()
+        } else {
+            pause()
+            historyStore.saveIfDirty()
+        }
     }
 
     private func resumeIfNeeded() {
@@ -155,66 +156,17 @@ public final class MonitorViewModel: ObservableObject {
         }
         let thermal = ProcessInfo.processInfo.thermalState
         if thermalState != thermal { thermalState = thermal }
-        push(&cpuHistory, snap.cpuPercent)
-        push(&memHistory, snap.memPercent)
-        push(&netDownHistory, snap.netDownBytesPerSec)
-        push(&netUpHistory, snap.netUpBytesPerSec)
-        push(&diskHistory, snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec)
-        if let gpu = snap.gpuPercent { push(&gpuHistory, gpu) }
-
-        ticksSinceSave += 1
-        if ticksSinceSave >= 30 {           // ~ once a minute
-            ticksSinceSave = 0
-            saveHistories()
-        }
-    }
-
-    // MARK: - History persistence (graphs survive relaunches)
-
-    private struct HistoryFile: Codable {
-        var cpu: [Double]; var mem: [Double]
-        var netDown: [Double]; var netUp: [Double]
-        var disk: [Double]; var gpu: [Double]
-        var savedAt: Date
-    }
-
-    private static var historyURL: URL? {
-        let dir = AppPaths.support
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("monitor-history.json")
-    }
-
-    private func saveHistories() {
-        guard persistHistory else { return }
-        guard let url = Self.historyURL else { return }
-        let file = HistoryFile(cpu: cpuHistory, mem: memHistory,
-                               netDown: netDownHistory, netUp: netUpHistory,
-                               disk: diskHistory, gpu: gpuHistory, savedAt: Date())
-        if let data = try? JSONEncoder().encode(file) {
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
-    private func loadHistories() {
-        guard let url = Self.historyURL,
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(HistoryFile.self, from: data),
-              // Stale graphs are worse than empty ones — only restore recent data.
-              Date().timeIntervalSince(file.savedAt) < 3600
-        else { return }
-        cpuHistory = Array(file.cpu.suffix(historyLength))
-        memHistory = Array(file.mem.suffix(historyLength))
-        netDownHistory = Array(file.netDown.suffix(historyLength))
-        netUpHistory = Array(file.netUp.suffix(historyLength))
-        diskHistory = Array(file.disk.suffix(historyLength))
-        gpuHistory = Array(file.gpu.suffix(historyLength))
-    }
-
-    private func push(_ buffer: inout [Double], _ value: Double) {
-        buffer.append(value)
-        if buffer.count > historyLength {
-            buffer.removeFirst(buffer.count - historyLength)
-        }
+        let now = Date()
+        lastSampleDate = now
+        historyStore.recordForeground(
+            cpu: snap.deltasValid ? snap.cpuPercent : nil,
+            mem: snap.memPercent,
+            netDown: snap.deltasValid ? snap.netDownBytesPerSec : nil,
+            netUp: snap.deltasValid ? snap.netUpBytesPerSec : nil,
+            disk: snap.deltasValid ? (snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec) : nil,
+            gpu: snap.gpuPercent,
+            at: now
+        )
     }
 
     // MARK: Formatting helpers

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         StorageBackgroundMeasurement.shared.stop()
+        MonitorHistoryStore.shared.saveNow()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

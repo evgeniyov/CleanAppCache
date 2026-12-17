@@ -305,7 +305,7 @@ extension SecondPassRegressionTests {
         vm.stop(); vm.start()
         source.release.signal()
         await fulfillment(of: [fresh], timeout: 3)
-        XCTAssertEqual(vm.cpuHistory, [42])
+        XCTAssertEqual(vm.historyStore.data.cpu.map(\.value), [42])
         vm.stop()
         withExtendedLifetime(subscription) {}
     }

@@ -161,6 +161,7 @@ public final class MenuBarController: ObservableObject {
 
     private static let key = "app.menuBarMetrics"
     private let defaults: UserDefaults?
+    private let historyStore: MonitorHistoryStore?
     // Ticks every 5 s; a TTL above that interval is what makes the temperature
     // cache actually cache instead of missing on every single tick.
     private let monitor = SystemMonitor(temperatureTTL: 12)
@@ -176,8 +177,11 @@ public final class MenuBarController: ObservableObject {
     /// watches it).
     private var popoverVisible = false
 
-    init(defaults: UserDefaults? = .standard, startSampling: Bool = true) {
+    init(defaults: UserDefaults? = .standard,
+         startSampling: Bool = true,
+         historyStore: MonitorHistoryStore? = nil) {
         self.defaults = defaults
+        self.historyStore = historyStore ?? (startSampling ? .shared : nil)
         if let raw = defaults?.array(forKey: Self.key) as? [String] {
             let parsed = raw.compactMap { MenuBarMetric(rawValue: $0) }
             selectedMetrics = parsed.isEmpty ? [.cpuLoad] : parsed
@@ -387,6 +391,12 @@ public final class MenuBarController: ObservableObject {
                 self.sampling    = false
                 if scheduled {
                     if self.selectedMetrics.first != .gpuLoad || needGPU { self.appendHistory() }
+                    self.historyStore?.recordBackground(
+                        cpu: r.hasCPUBaseline ? r.cpu : nil,
+                        mem: r.memPercent,
+                        gpu: needGPU ? r.gpu : nil,
+                        at: Date()
+                    )
                     // Use raw samples on the timer cadence to preserve sustained-alert thresholds.
                     MonitorAlerts.shared.check(r)
                 }

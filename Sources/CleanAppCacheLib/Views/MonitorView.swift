@@ -62,10 +62,6 @@ public struct MonitorView: View {
     /// Settings writes, and the density segments would do nothing.
     @AppStorage(TableDensity.storageKey) private var density: TableDensity = .regular
 
-    /// `MonitorViewModel` samples every two seconds, so one history point is two
-    /// seconds. Both the chart windows and the "idle for N s" line count points.
-    private static let sampleInterval: Double = 2
-
     public init() {}
 
     public var body: some View {
@@ -221,9 +217,15 @@ public struct MonitorView: View {
     // MARK: Chart + 262pt panel
 
     private func chartAndPanel(_ snap: SystemSnapshot) -> some View {
-        HStack(alignment: .top, spacing: Metric.cardGap) {
+        let windowEnd = chartWindowEnd
+        let windowStart = windowEnd.addingTimeInterval(-range.seconds)
+        let points = chartSeries(from: windowStart, to: windowEnd)
+
+        return HStack(alignment: .top, spacing: Metric.cardGap) {
             MonitorChart(title: chartTitle(snap),
-                         values: series,
+                         points: points,
+                         windowStart: windowStart,
+                         windowEnd: windowEnd,
                          maxValue: chartCeiling,
                          axisPast: axisPast,
                          range: $range)
@@ -271,19 +273,31 @@ public struct MonitorView: View {
         }
     }
 
+    private var historySeries: MonitorHistorySeries? {
+        switch metric {
+        case .cpu:     return .cpu
+        case .memory:  return .memory
+        case .gpu:     return .gpu
+        case .network: return .netDown
+        case .disk:    return .disk
+        case .battery: return nil
+        }
+    }
+
+    private var chartWindowEnd: Date {
+        let base = viewModel.lastSampleDate ?? Date()
+        guard let series = historySeries,
+              let latest = viewModel.historyStore.data.points(for: series).last?.timestamp else {
+            return base
+        }
+        return max(base, latest)
+    }
+
     /// The window the chart draws. Battery has no history — the sampler records
     /// none — so it draws guides and no line rather than a fabricated curve.
-    private var series: [Double] {
-        let history: [Double]
-        switch metric {
-        case .cpu:     history = viewModel.cpuHistory
-        case .memory:  history = viewModel.memHistory
-        case .gpu:     history = viewModel.gpuHistory
-        case .network: history = viewModel.netDownHistory
-        case .disk:    history = viewModel.diskHistory
-        case .battery: history = []
-        }
-        return Array(history.suffix(Int(range.seconds / Self.sampleInterval)))
+    private func chartSeries(from start: Date, to end: Date) -> [MonitorHistoryPoint] {
+        guard let series = historySeries else { return [] }
+        return viewModel.historyStore.data.window(for: series, from: start, to: end)
     }
 
     private var chartCeiling: Double? {
@@ -293,13 +307,13 @@ public struct MonitorView: View {
         }
     }
 
-    /// The left axis states the span actually on screen. The sampler keeps ten
-    /// minutes of history, so the 1-hour range shows every point it has and says so instead
-    /// of stretching ten minutes across a label that claims an hour.
+    /// Left-hand axis caption matching the selected time window (`1m`, `10m`, `1h`).
     private var axisPast: String {
-        let seconds = Double(max(0, series.count - 1)) * Self.sampleInterval
-        guard seconds >= 60 else { return "" }
-        return loc.f("monitor.axis.spanFmt", Fmt.count(Int(seconds / 60)))
+        switch range {
+        case .minute:     return loc.f("monitor.axis.spanFmt", Fmt.count(1))
+        case .tenMinutes: return loc.f("monitor.axis.spanFmt", Fmt.count(10))
+        case .hour:       return loc.s("monitor.axis.hour")
+        }
     }
 
     // The network panel's idle clock is not derived here from history points

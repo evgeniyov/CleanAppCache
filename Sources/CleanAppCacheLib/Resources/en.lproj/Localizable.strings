@@ -899,6 +899,7 @@
 /* Monitor — screen strings */
 "monitor.subtitle.coresFmt" = "%1$@: %2$d performance + %3$d efficiency";
 "monitor.axis.spanFmt" = "−%@ min";
+"monitor.axis.hour" = "−1 h";
 "monitor.col.cpu" = "CPU";
 "monitor.col.memory" = "Memory";
 "monitor.col.shareCpu" = "CPU share";

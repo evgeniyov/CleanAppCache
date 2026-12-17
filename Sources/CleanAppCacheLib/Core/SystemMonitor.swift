@@ -104,6 +104,9 @@ public struct SystemSnapshot: Sendable {
     public var freqECluster: Double?
     public var freqPCluster: Double?
     public var freqGPU: Double?
+    /// False on the cold-start tick or right after sleep when delta counters
+    /// (CPU, network, disk) have just been initialized and read 0.
+    public var deltasValid: Bool = true
 
     public var memPercent: Double {
         memTotalBytes > 0 ? Double(memUsedBytes) / Double(memTotalBytes) * 100 : 0
@@ -354,6 +357,8 @@ public final class SystemMonitor: @unchecked Sendable {
         public var cpuTemp: Double?
         public var gpuTemp: Double?
         var cpuTempSampleTime: TimeInterval?
+        /// False on the very first menu-bar sample before a CPU tick baseline exists.
+        public var hasCPUBaseline: Bool = true
     }
 
     private var menuCPU: (overall: Double, perCore: [Double]) = (0, [])
@@ -364,6 +369,7 @@ public final class SystemMonitor: @unchecked Sendable {
     }
 
     func menuSample(includeGPU: Bool, temperatures: TemperatureSet, refreshCPU: Bool) -> MenuReading {
+        let hadCPUBaseline = prevCPUTicks != nil
         if refreshCPU { menuCPU = sampleCPU() }
         let mem = sampleMemory()
         // GPU load needs an IOAccelerator registry walk; each temperature needs
@@ -379,7 +385,8 @@ public final class SystemMonitor: @unchecked Sendable {
             gpu: gpu,
             cpuTemp: temperatures.contains(.cpu) ? temps?.value.cpu : nil,
             gpuTemp: temperatures.contains(.gpu) ? temps?.value.gpu : nil,
-            cpuTempSampleTime: temperatures.contains(.cpu) ? temps?.at : nil
+            cpuTempSampleTime: temperatures.contains(.cpu) ? temps?.at : nil,
+            hasCPUBaseline: hadCPUBaseline
         )
     }
 
@@ -392,6 +399,7 @@ public final class SystemMonitor: @unchecked Sendable {
         let slept = dt > Self.sleepGap
         let interval = min(max(0.2, dt), Self.sleepGap)
 
+        let hadCPUBaseline = prevCPUTicks != nil
         let (cpu, cores) = sampleCPU()
         let mem = sampleMemory()
         let swap = sampleSwapUsed()
@@ -458,7 +466,8 @@ public final class SystemMonitor: @unchecked Sendable {
             tempOrigin: temps.origin,
             freqECluster: freqs.e,
             freqPCluster: freqs.p,
-            freqGPU: freqs.gpu
+            freqGPU: freqs.gpu,
+            deltasValid: hadCPUBaseline && !slept
         )
     }
 

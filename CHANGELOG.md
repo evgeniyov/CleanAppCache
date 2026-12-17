@@ -6,6 +6,14 @@ section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 
 ## Unreleased
 
+### Fixed
+
+- Monitor chart history now stores up to one hour of timestamped samples,
+  continues recording CPU and memory in the background from the menu-bar
+  sampler while the Monitor screen is closed, flushes on window hide, sleep and
+  app quit, skips synthetic cold-start zero deltas, and plots gaps across
+  restarts on a true time axis.
+
 ## 0.9.5 — 2026-12-17
 
 ### Changed

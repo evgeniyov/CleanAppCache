@@ -8,37 +8,58 @@ import SwiftUI
 
 // MARK: - Sparkline shape
 
-/// The plotted series. `maxValue` fixes the ceiling for percentage metrics so
-/// the line does not rescale itself every time the peak moves; passing nil
-/// scales to the window's own maximum (bytes per second).
+/// The plotted time series across `[windowStart, windowEnd]`.
+///
+/// `maxValue` fixes the ceiling for percentage metrics so the line does not
+/// rescale itself every time the peak moves; passing nil scales to the window's
+/// own maximum (bytes per second). Consecutive samples separated by more than
+/// `MonitorHistorySnapshot.gapThreshold` break into separate segments so app
+/// restarts and sleep appear as real gaps rather than straight lines.
 struct Sparkline: Shape {
-    let values: [Double]
+    let points: [MonitorHistoryPoint]
+    let windowStart: Date
+    let windowEnd: Date
     var maxValue: Double?
     var filled: Bool = false
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        guard values.count > 1 else { return path }
+        let span = windowEnd.timeIntervalSince(windowStart)
+        guard span > 0, !points.isEmpty else { return path }
 
-        let ceiling = max(maxValue ?? (values.max() ?? 1), 0.0001)
-        let stepX = rect.width / CGFloat(values.count - 1)
+        let ceiling = max(maxValue ?? (points.map(\.value).max() ?? 1), 0.0001)
 
-        func point(_ i: Int) -> CGPoint {
-            let x = rect.minX + CGFloat(i) * stepX
-            let norm = min(max(values[i] / ceiling, 0), 1)
+        func coords(_ sample: MonitorHistoryPoint) -> CGPoint {
+            let xFraction = min(max(sample.timestamp.timeIntervalSince(windowStart) / span, 0), 1)
+            let x = rect.minX + CGFloat(xFraction) * rect.width
+            let norm = min(max(sample.value / ceiling, 0), 1)
             return CGPoint(x: x, y: rect.maxY - CGFloat(norm) * rect.height)
         }
 
-        if filled {
-            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.addLine(to: point(0))
-        } else {
-            path.move(to: point(0))
-        }
-        for i in 1..<values.count { path.addLine(to: point(i)) }
-        if filled {
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.closeSubpath()
+        for segment in MonitorHistorySnapshot.segments(from: points) {
+            if segment.count == 1 {
+                if !filled {
+                    let pt = coords(segment[0])
+                    path.addEllipse(in: CGRect(x: pt.x - 2, y: pt.y - 2, width: 4, height: 4))
+                }
+                continue
+            }
+
+            let first = coords(segment[0])
+            if filled {
+                path.move(to: CGPoint(x: first.x, y: rect.maxY))
+                path.addLine(to: first)
+            } else {
+                path.move(to: first)
+            }
+            for sample in segment.dropFirst() {
+                path.addLine(to: coords(sample))
+            }
+            if filled {
+                let last = coords(segment[segment.count - 1])
+                path.addLine(to: CGPoint(x: last.x, y: rect.maxY))
+                path.closeSubpath()
+            }
         }
         return path
     }
@@ -52,10 +73,12 @@ struct MonitorChart: View {
     @EnvironmentObject private var loc: Localizer
 
     let title: String
-    let values: [Double]
+    let points: [MonitorHistoryPoint]
+    let windowStart: Date
+    let windowEnd: Date
     /// Ceiling for percentage metrics; nil auto-scales the window.
     let maxValue: Double?
-    /// Left-hand axis caption — the span actually plotted, not the span asked for.
+    /// Left-hand axis caption matching `windowStart`.
     let axisPast: String
     @Binding var range: ChartRange
 
@@ -102,7 +125,7 @@ struct MonitorChart: View {
     /// A ceiling means a percentage series; without one the history is a
     /// byte rate (network, disk).
     private var latestText: String {
-        guard let last = values.last else { return Fmt.none }
+        guard let last = points.last?.value else { return Fmt.none }
         return maxValue == nil ? Fmt.speedString(last) : Fmt.percent(last, decimals: 0)
     }
 
@@ -118,13 +141,14 @@ struct MonitorChart: View {
                     .stroke(Palette.borderHairline, lineWidth: 1)
                 }
             }
-            Sparkline(values: values, maxValue: maxValue, filled: true)
+            Sparkline(points: points, windowStart: windowStart, windowEnd: windowEnd,
+                      maxValue: maxValue, filled: true)
                 .fill(Palette.accent.opacity(0.09))
-            Sparkline(values: values, maxValue: maxValue)
+            Sparkline(points: points, windowStart: windowStart, windowEnd: windowEnd,
+                      maxValue: maxValue)
                 .stroke(Palette.accent,
                         style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
-        .animation(Motion.content, value: values)
     }
 }
 
