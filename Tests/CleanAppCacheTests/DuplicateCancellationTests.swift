@@ -29,6 +29,46 @@ final class DuplicateCancellationTests: XCTestCase {
                        Data(SHA256.hash(data: bytes.prefix(65_536))))
     }
 
+    func testHashingALargeFileDoesNotKeepItInMemory() async throws {
+        let url = root.appendingPathComponent("large")
+        XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: url)
+        let size: UInt64 = 256 * 1_048_576
+        try handle.truncate(atOffset: size)   // sparse: takes no disk space
+        try handle.close()
+        let candidate = DuplicateFile(url: url, size: size, modified: nil)
+
+        // Detached like the scan, so no surrounding autorelease pool drains it.
+        let growth = await Task.detached { () -> UInt64 in
+            let before = Self.footprint()
+            var peak = before
+            XCTAssertNotNil(DuplicateFinder.hash(candidate) { handle, amount in
+                peak = max(peak, Self.footprint())
+                return try handle.read(upToCount: amount)
+            })
+            return peak - before
+        }.value
+
+        XCTAssertLessThan(growth, 64 * 1_048_576)
+    }
+
+    private static func footprint() -> UInt64 {
+        var usage = rusage_info_current()
+        _ = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_CURRENT, $0)
+            }
+        }
+        return usage.ri_phys_footprint
+    }
+
+    func testHashingLeavesCoresForTheRestOfTheSystem() {
+        XCTAssertEqual(DuplicateFinder.hashConcurrency(cores: 1), 2)
+        XCTAssertEqual(DuplicateFinder.hashConcurrency(cores: 6), 3)
+        XCTAssertEqual(DuplicateFinder.hashConcurrency(cores: 10), 4)
+        XCTAssertEqual(DuplicateFinder.hashConcurrency(cores: 24), 4)
+    }
+
     func testScanFlagCancelsBetweenReadsWithoutHashingTheRestOfTheFile() throws {
         let candidate = try file("candidate", data: Data(repeating: 42, count: 1_048_576 + 37))
         let flag = CancellationFlag()

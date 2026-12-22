@@ -73,9 +73,6 @@ public struct DuplicateGroup: Identifiable, Sendable {
     public var formattedSize: String {
         Fmt.bytes(Int64(size))
     }
-    public var formattedWasted: String {
-        Fmt.bytes(Int64(wastedBytes))
-    }
 }
 
 public struct DuplicateScanResult: Sendable {
@@ -85,9 +82,6 @@ public struct DuplicateScanResult: Sendable {
 
     public var totalReclaimable: UInt64 {
         groups.reduce(0) { $0 + $1.wastedBytes }
-    }
-    public var formattedReclaimable: String {
-        Fmt.bytes(Int64(totalReclaimable))
     }
 }
 
@@ -160,14 +154,13 @@ public actor DuplicateFinder {
         //    each size bucket, then a full streaming SHA-256 confirms true
         //    duplicates. Hashing is pure (url → digest) and I/O-bound, so each
         //    stage is ONE pass over the candidates of every bucket with a
-        //    bounded number of reads in flight (≈ core count). Hashing bucket
-        //    by bucket would keep two reads in flight for the typical bucket of
-        //    two files, however many cores there are.
+        //    bounded number of reads in flight. Hashing bucket by bucket would
+        //    keep two reads in flight for the typical bucket of two files.
         //
         //    Buckets are keyed by size and digest together: two files of
         //    different sizes can share their first 64 KB, and a partial digest
         //    alone would pull them into one candidate set.
-        let maxConcurrency = max(2, ProcessInfo.processInfo.activeProcessorCount)
+        let maxConcurrency = Self.hashConcurrency(cores: ProcessInfo.processInfo.activeProcessorCount)
 
         let sizeMatches = bySize.values.filter { $0.count > 1 }.flatMap { $0 }
         var byPartial: [Bucket: [DuplicateFile]] = [:]
@@ -233,6 +226,13 @@ public actor DuplicateFinder {
     }
 
     // MARK: - Hashing
+
+    /// Reads in flight while hashing. One core hashes about 3 GB/s, as much as
+    /// the internal SSD delivers, so a few keep the disk busy. One per core
+    /// would take every core from the rest of the system for the whole scan.
+    nonisolated static func hashConcurrency(cores: Int) -> Int {
+        min(4, max(2, cores / 2))
+    }
 
     /// A candidate set: files of one size whose digests agree.
     private struct Bucket: Hashable {
@@ -315,7 +315,10 @@ public actor DuplicateFinder {
             let amount = limit.map { min(1_048_576, $0 - readBytes) } ?? 1_048_576
             if amount == 0 { break }
             let chunk: Data
-            do { chunk = try reader(handle, amount) ?? Data() }
+            // FileHandle returns autoreleased buffers, and nothing drains them
+            // while this loop runs. Without a pool per chunk the whole file
+            // stays in memory until its hash is finished.
+            do { chunk = try autoreleasepool { try reader(handle, amount) ?? Data() } }
             catch { return nil }
             if chunk.isEmpty { break }
             readBytes += chunk.count
