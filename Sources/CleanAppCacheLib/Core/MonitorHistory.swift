@@ -125,7 +125,8 @@ public struct MonitorHistorySnapshot: Codable, Equatable, Sendable {
         prune(asOf: date)
     }
 
-    /// Records a lightweight background menu-bar sample (5 s cadence).
+    /// Records a lightweight background menu-bar sample (5 s cadence, up to
+    /// 15 s while the display sleeps).
     /// Skips any metric that already has a fresher reading within
     /// `backgroundMinGap` (for example while Monitor is actively sampling).
     public mutating func recordBackground(cpu: Double?,
@@ -192,7 +193,12 @@ public struct MonitorHistorySnapshot: Codable, Equatable, Sendable {
     private static func pruneSeries(_ series: inout [MonitorHistoryPoint],
                                     cutoff: Date,
                                     now: Date) {
-        series.removeAll { $0.timestamp < cutoff || $0.timestamp > now }
+        // `append` keeps a series in time order, so its ends say whether
+        // anything has expired without a walk over every point.
+        if let first = series.first, let last = series.last,
+           first.timestamp < cutoff || last.timestamp > now {
+            series.removeAll { $0.timestamp < cutoff || $0.timestamp > now }
+        }
         if series.count > maxPointsPerSeries {
             series.removeFirst(series.count - maxPointsPerSeries)
         }
@@ -234,13 +240,15 @@ public struct MonitorHistorySnapshot: Codable, Equatable, Sendable {
 /// Shared persistent store for Monitor chart histories.
 ///
 /// Loads saved points immediately on startup, accepts both foreground 2 s
-/// Monitor samples and background 5 s menu-bar samples, flushes periodically on
+/// Monitor samples and background menu-bar samples, flushes periodically on
 /// a serial I/O queue, and writes synchronously before sleep or termination.
 @MainActor
-public final class MonitorHistoryStore: ObservableObject {
+public final class MonitorHistoryStore {
     public static let shared = MonitorHistoryStore(fileURL: defaultFileURL)
 
-    @Published public private(set) var data: MonitorHistorySnapshot
+    /// Not `@Published`: `MonitorViewModel` announces new samples, and a
+    /// published value is copied, every series included, on each mutation.
+    public private(set) var data: MonitorHistorySnapshot
 
     private let fileURL: URL?
     private let saveInterval: TimeInterval
@@ -253,8 +261,11 @@ public final class MonitorHistoryStore: ObservableObject {
         AppPaths.support.appendingPathComponent("monitor-history.json")
     }
 
+    /// Every save rewrites the whole file, around the clock, so the periodic
+    /// one is infrequent. Hiding the Monitor, sleep and quitting save at once;
+    /// only a crash can lose the last `saveInterval` seconds.
     public init(fileURL: URL?,
-                saveInterval: TimeInterval = 30,
+                saveInterval: TimeInterval = 300,
                 now: Date = Date(),
                 observeLifecycle: Bool = true) {
         self.fileURL = fileURL
@@ -323,8 +334,13 @@ public final class MonitorHistoryStore: ObservableObject {
             }
         } else {
             // Drain any in-flight async write from `saveIfDirty()` before exit.
-            ioQueue.sync {}
+            drainWrites()
         }
+    }
+
+    /// Waits for writes already queued by `saveIfDirty()`.
+    func drainWrites() {
+        ioQueue.sync {}
     }
 
     private func markDirty(at now: Date) {

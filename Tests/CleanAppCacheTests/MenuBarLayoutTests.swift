@@ -34,6 +34,18 @@ final class MenuBarLayoutTests: XCTestCase {
         cells(pinned, style).map { $0.top != $0.caption }
     }
 
+    func testSamplingSlowsDownWhenNobodyReadsTheLabel() {
+        func interval(asleep: Bool = false, lowPower: Bool = false, popover: Bool = false) -> TimeInterval {
+            MenuBarController.sampleInterval(screensAsleep: asleep, lowPower: lowPower, popoverVisible: popover)
+        }
+        XCTAssertEqual(interval(), 5)
+        XCTAssertEqual(interval(lowPower: true), 10)
+        XCTAssertEqual(interval(lowPower: true, popover: true), 5)
+        XCTAssertEqual(interval(asleep: true, popover: true), 15)
+        // A slower tick would break the Monitor chart into separate segments.
+        XCTAssertLessThan(interval(asleep: true) * 1.1, MonitorHistorySnapshot.gapThreshold)
+    }
+
     func testStackFoldsTemperatureIntoItsLoadColumn() {
         restoringSelection {
             XCTAssertEqual(metrics([.cpuLoad, .cpuTemp], .stack), [.cpuLoad])

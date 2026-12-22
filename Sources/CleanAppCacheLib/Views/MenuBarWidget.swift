@@ -13,7 +13,8 @@ import Combine
 // **quick cleanup with its size**, choose metrics, quit. The quick-cleanup item
 // keeps the app's main action reachable without opening the window.
 //
-// Sampling runs on a 5 s tick; the persisted metric list, the GPU-temp probe
+// Sampling runs on a 5 s tick, slower in Low Power Mode and while the display
+// sleeps (`MenuBarController.sampleInterval`); the persisted metric list, the GPU-temp probe
 // and the low-disk check live below alongside their presentation.
 
 public extension Notification.Name {
@@ -167,8 +168,11 @@ public final class MenuBarController: ObservableObject {
     private let monitor = SystemMonitor(temperatureTTL: 12)
     private let queue = DispatchQueue(label: "cleanappcache.menubar.sample", qos: .utility)
     private var timer: Timer?
+    private var samplingEnabled = false
+    private var screensAsleep = false
+    private var powerObservers: Set<AnyCancellable> = []
     private var sampling  = false
-    private var tickCount = 0   // incremented every tick (5 s)
+    private var lastLowDiskCheck = SystemMonitor.monotonicNow()
 
     /// True while the popover is on screen. The popover shows GPU + temperatures,
     /// so we compute them every tick while it's open even if the bar itself only
@@ -189,20 +193,70 @@ public final class MenuBarController: ObservableObject {
             selectedMetrics = [.cpuLoad, .memLoad]   // sensible default
         }
         guard startSampling else { return }
+        samplingEnabled = true
         tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+        scheduleTimer()
+        observePowerState()
+    }
+
+    /// Seconds between samples. With the display asleep nobody reads the label
+    /// and only alerts and the Monitor history use the samples; the interval
+    /// stays below `MonitorHistorySnapshot.gapThreshold` so the chart does not
+    /// break there.
+    /// The open popover states its own 5 s cadence, so it always gets it.
+    nonisolated static func sampleInterval(screensAsleep: Bool, lowPower: Bool,
+                                           popoverVisible: Bool) -> TimeInterval {
+        if screensAsleep { return 15 }
+        if popoverVisible { return 5 }
+        return lowPower ? 10 : 5
+    }
+
+    private func scheduleTimer() {
+        let interval = Self.sampleInterval(screensAsleep: screensAsleep,
+                                           lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                           popoverVisible: popoverVisible)
+        guard samplingEnabled, timer?.timeInterval != interval else { return }
+        timer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         // Lives for the whole process; without tolerance the kernel must honor
-        // each 5 s deadline exactly and can never coalesce the wakeup. The
+        // each deadline exactly and can never coalesce the wakeup. The
         // readout is only cadence-accurate anyway.
-        timer?.tolerance = 0.5
+        timer.tolerance = interval * 0.1
+        self.timer = timer
+    }
+
+    private func observePowerState() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for: NSWorkspace.screensDidSleepNotification).map { _ in true }
+            .merge(with: workspace.publisher(for: NSWorkspace.screensDidWakeNotification).map { _ in false })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] asleep in
+                Task { @MainActor in self?.screensChanged(asleep: asleep) }
+            }
+            .store(in: &powerObservers)
+        // Posted on an arbitrary queue.
+        NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.scheduleTimer() }
+            }
+            .store(in: &powerObservers)
+    }
+
+    private func screensChanged(asleep: Bool) {
+        guard asleep != screensAsleep else { return }
+        screensAsleep = asleep
+        scheduleTimer()
+        if !asleep { tick() }   // the label would otherwise show an old reading
     }
 
     /// Called when the popover appears/disappears so we can compute the extra
     /// metrics it shows only while it's visible, and refresh immediately on open.
     public func setPopoverVisible(_ visible: Bool) {
         popoverVisible = visible
+        scheduleTimer()
         // The popover opens on the latest reading, not on the one it last
         // showed, before the fresh GPU/temperature read below lands.
         popover.setVisible(visible, latest: readings)
@@ -324,13 +378,14 @@ public final class MenuBarController: ObservableObject {
     }
 
     private func tick(scheduled: Bool = true) {
-        // Low-disk check every ~60 s (12 × 5 s timer interval). The volume stat is
-        // a filesystem syscall that can block on a slow/sleeping disk, so it must
-        // not run on the MainActor — do it on the sampler queue and hop back only
-        // to deliver the result.
-        if scheduled { tickCount += 1 }
-        if scheduled, tickCount.isMultiple(of: 12),
+        // Low-disk check about once a minute, whatever the tick interval. The
+        // volume stat is a filesystem syscall that can block on a slow/sleeping
+        // disk, so it must not run on the MainActor — do it on the sampler queue
+        // and hop back only to deliver the result.
+        let now = SystemMonitor.monotonicNow()
+        if scheduled, now - lastLowDiskCheck >= 55,
            UserDefaults.standard.bool(forKey: NotificationManager.lowDiskEnabledKey) {
+            lastLowDiskCheck = now
             queue.async {
                 // Same free-space definition the Storage screen shows, so the
                 // alert can't contradict the number on screen.

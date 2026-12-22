@@ -2,8 +2,9 @@ import Foundation
 
 // MARK: - Threshold alerts
 //
-// Watches the metrics the menu-bar sampler already collects (every 5 s, even
-// with the main window closed) and posts a notification when a threshold is
+// Watches the metrics the menu-bar sampler already collects (every 5 s, less
+// often in Low Power Mode or with the display asleep, even with the main window
+// closed) and posts a notification when a threshold is
 // crossed. Spike-resistant: CPU/temperature must stay above the threshold for
 // several consecutive ticks before alerting. Each alert type has a cooldown so
 // a sustained condition doesn't spam.
@@ -39,7 +40,7 @@ public final class MonitorAlerts {
     /// is pinned to the bar, so the alert can actually fire.
     public var wantsTemperature: Bool { isEnabled && tempOn }
 
-    // Consecutive-ticks-over-threshold counters (5 s per tick).
+    // Consecutive-ticks-over-threshold counters (5 to 15 s per tick).
     private var cpuStreak = 0
     private var tempStreak = 0
     private var lastTempSample: TimeInterval?
@@ -50,7 +51,7 @@ public final class MonitorAlerts {
         let loc = Localizer.shared
         let cpu = reading.cpu
 
-        // CPU: sustained load for ≥3 ticks (~15 s) — ignores momentary spikes.
+        // CPU: sustained load for ≥3 ticks (at least ~15 s) — ignores momentary spikes.
         // Every tick past the streak asks to post and the cooldown drops the
         // repeats. Posting only on the tick the streak reaches 3 lost a long
         // episode whose third tick fell inside an earlier episode's cooldown.

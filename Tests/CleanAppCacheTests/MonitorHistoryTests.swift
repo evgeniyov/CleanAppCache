@@ -155,6 +155,26 @@ final class MonitorHistoryTests: XCTestCase {
     }
 
     @MainActor
+    func testBackgroundSamplesRewriteTheFileAtMostEveryFiveMinutes() {
+        let url = tempDir.appendingPathComponent("monitor-history.json")
+        let base = Date()
+        let store = MonitorHistoryStore(fileURL: url, now: base, observeLifecycle: false)
+        func savedCPU(at date: Date) -> [Double] {
+            store.drainWrites()
+            return MonitorHistoryStore(fileURL: url, now: date, observeLifecycle: false).data.cpu.map(\.value)
+        }
+
+        store.recordBackground(cpu: 1, mem: 50, gpu: nil, at: base)
+        XCTAssertEqual(savedCPU(at: base), [1])
+        let soon = base.addingTimeInterval(290)
+        store.recordBackground(cpu: 2, mem: 50, gpu: nil, at: soon)
+        XCTAssertEqual(savedCPU(at: soon), [1], "still inside the save interval")
+        let later = base.addingTimeInterval(300)
+        store.recordBackground(cpu: 3, mem: 50, gpu: nil, at: later)
+        XCTAssertEqual(savedCPU(at: later), [1, 2, 3])
+    }
+
+    @MainActor
     func testMonitorViewModelFlushesHistoryWhenWindowHides() async {
         let url = tempDir.appendingPathComponent("monitor-history.json")
         let store = MonitorHistoryStore(fileURL: url, saveInterval: 300, observeLifecycle: false)

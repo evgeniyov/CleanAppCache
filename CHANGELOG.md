@@ -6,8 +6,20 @@ section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 
 ## Unreleased
 
+### Changed
+
+- The menu-bar sampler ticks every 15 seconds while the display sleeps and
+  every 10 seconds in Low Power Mode, instead of every 5.
+- Monitor history is written to disk every 5 minutes instead of every 30
+  seconds. Hiding the Monitor, sleep and quitting still save it at once.
+- The duplicate search hashes at most four files at a time instead of one per
+  CPU core, so the Mac stays responsive during a scan.
+
 ### Fixed
 
+- The duplicate search kept every file it was hashing in memory until the end
+  of that file. Comparing large files could use gigabytes; each file now takes
+  a one-megabyte buffer.
 - Monitor chart history now stores up to one hour of timestamped samples,
   continues recording CPU and memory in the background from the menu-bar
   sampler while the Monitor screen is closed, flushes on window hide, sleep and
