@@ -37,8 +37,6 @@ public final class DeveloperViewModel: ObservableObject {
     /// Starts a scan (used by the Scan / Rescan button).
     public func scan() { load() }
 
-    public func reload() { load() }
-
     private func load() {
         guard !isCleaning else { return }
         guard !isLoading else { return }
@@ -125,17 +123,6 @@ public final class DeveloperViewModel: ObservableObject {
     @Published public var hasScannedProjects = false
     @Published private(set) var skippedProjects = ScanSkipSummary()
 
-    public var selectedProjectsSize: UInt64 {
-        projects.filter { selectedProjects.contains($0.id) }.reduce(0) { $0 + $1.size }
-    }
-    public var formattedSelectedProjectsSize: String {
-        Fmt.bytes(Int64(selectedProjectsSize))
-    }
-    public var totalProjectsSize: UInt64 { projects.reduce(0) { $0 + $1.size } }
-    public var formattedTotalProjectsSize: String {
-        Fmt.bytes(Int64(totalProjectsSize))
-    }
-
     public func scanProjects() {
         guard !isCleaning else { return }
         guard !isScanningProjects else { return }
@@ -151,22 +138,6 @@ public final class DeveloperViewModel: ObservableObject {
             self.isScanningProjects = false
         }
     }
-
-    public func toggleProject(_ item: ProjectArtifact) {
-        if selectedProjects.contains(item.id) { selectedProjects.remove(item.id) }
-        else { selectedProjects.insert(item.id) }
-    }
-
-    /// Selects artifacts of projects untouched for 3+ months — the "dead
-    /// projects" quick pick.
-    public func selectStaleProjects() {
-        let cutoff = Calendar.current.date(byAdding: .month, value: -3, to: Date()) ?? Date()
-        selectedProjects = Set(projects.filter {
-            ($0.projectModified ?? .distantPast) < cutoff
-        }.map(\.id))
-    }
-
-    public func deselectAllProjects() { selectedProjects.removeAll() }
 
     public func cleanProjects() async {
         guard !isCleaning, !isLoading, !isScanningProjects else { return }

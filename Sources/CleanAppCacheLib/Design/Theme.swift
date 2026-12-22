@@ -486,18 +486,14 @@ public enum Metric {
     public static let inset: CGFloat = 18
     /// Gap between columns.
     public static let colGap: CGFloat = 16
-    /// Step between elements within a row.
-    public static let rowGap: CGFloat = 12
 
     // Sidebar.
     public static let sidebar: CGFloat = 216
     public static let sidebarRow: CGFloat = 34
-    public static let sidebarGroupHeader: CGFloat = 30
     public static let sidebarSettingsRow: CGFloat = 32
 
     // Tables.
     public static let tableHeader: CGFloat = 32
-    public static let nestedTableHeader: CGFloat = 30
     public static let sectionHeader: CGFloat = 34
     /// Regular density; `rowCompact` is the Settings alternative.
     public static let row: CGFloat = 40

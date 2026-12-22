@@ -143,8 +143,6 @@ public final class CleanupHistory: ObservableObject {
     /// been emptied since.
     public var totalTrashedBytes: UInt64 { records.reduce(0) { $0 &+ $1.trashedBytes } }
 
-    public var lastCleanupDate: Date? { records.first?.date }
-
     // MARK: - Mutations
 
     /// Records a finished cleanup: `freedBytes` for what was deleted for good,

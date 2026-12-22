@@ -69,6 +69,4 @@ public final class OrphansViewModel: ObservableObject {
     public func revealInFinder(_ item: OrphanItem) {
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
-
-    public var userCount: Int { items.filter { !$0.needsAdmin }.count }
 }

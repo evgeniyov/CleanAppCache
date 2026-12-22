@@ -5,18 +5,9 @@ import AppKit
 @MainActor
 public final class AppsViewModel: ObservableObject {
 
-    public enum SortMode: String, CaseIterable, Identifiable {
-        case nameAsc   = "sort.nameAsc"
-        case nameDesc  = "sort.nameDesc"
-        case sizeDesc  = "sort.sizeDesc"
-        case sizeAsc   = "sort.sizeAsc"
-        public var id: String { rawValue }
-    }
-
     @Published public var apps: [InstalledApp] = []
     @Published public var isLoading = false
     @Published public var searchText = ""
-    @Published public var sortMode: SortMode = .nameAsc
     @Published public var selectedApp: InstalledApp?
     @Published public var isUninstalling = false
     @Published public var loadProgress: Double = 0
@@ -26,19 +17,6 @@ public final class AppsViewModel: ObservableObject {
     private let appManager = AppManager.shared
     typealias ScanProgress = @Sendable (Int, Int, String) -> Void
     private let findApps: @Sendable (@escaping ScanProgress) async -> [InstalledApp]
-
-    public var filteredApps: [InstalledApp] {
-        var result = searchText.isEmpty
-            ? apps
-            : apps.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-        switch sortMode {
-        case .nameAsc:  result.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .nameDesc: result.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
-        case .sizeDesc: result.sort { $0.totalSize > $1.totalSize }
-        case .sizeAsc:  result.sort { $0.totalSize < $1.totalSize }
-        }
-        return result
-    }
 
     public convenience init() {
         self.init(findApps: { await AppManager.shared.findInstalledApps(progress: $0) })

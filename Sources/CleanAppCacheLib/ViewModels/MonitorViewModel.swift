@@ -168,16 +168,4 @@ public final class MonitorViewModel: ObservableObject {
             at: now
         )
     }
-
-    // MARK: Formatting helpers
-
-    /// An idle interface reads as an em dash, never a zero rate, and the "/s" comes
-    /// from the localized unit rather than being glued on in Latin.
-    public static func formatRate(_ bytesPerSec: Double) -> String {
-        Fmt.speedString(bytesPerSec)
-    }
-
-    public static func formatBytes(_ bytes: UInt64) -> String {
-        Fmt.bytes(Int64(bytes))
-    }
 }

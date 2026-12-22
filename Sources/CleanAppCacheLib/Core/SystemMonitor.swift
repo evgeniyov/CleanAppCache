@@ -111,11 +111,6 @@ public struct SystemSnapshot: Sendable {
     public var memPercent: Double {
         memTotalBytes > 0 ? Double(memUsedBytes) / Double(memTotalBytes) * 100 : 0
     }
-
-    /// Convenience: top processes by CPU (used by the compact summary).
-    public var topProcesses: [ProcessInfoItem] {
-        Array(processes.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(6))
-    }
 }
 
 /// macOS-style memory pressure: green / yellow / red — reflects responsiveness,
@@ -1433,9 +1428,8 @@ public final class SystemMonitor: @unchecked Sendable {
 
     public func machineInfo() -> MachineInfo {
         if let cached = cachedMachineInfo { return cached }
-        // `machdep.cpu.brand_string` returns a value on Intel ("Intel Core i9-...").
-        // On Apple Silicon it returns nil, so we derive the chip name from hw.model.
-        let chip = sysctlString("machdep.cpu.brand_string") ?? appleChipName() ?? sysctlString("hw.model") ?? "Mac"
+        // The kernel names the chip on Apple Silicon ("Apple M4") and Intel alike.
+        let chip = sysctlString("machdep.cpu.brand_string") ?? sysctlString("hw.model") ?? "Mac"
         let model = sysctlString("hw.model") ?? "Mac"
         let total = sysctlInt("hw.ncpu") ?? ProcessInfo.processInfo.processorCount
         let perf = sysctlInt("hw.perflevel0.logicalcpu") ?? 0
@@ -1497,88 +1491,6 @@ public final class SystemMonitor: @unchecked Sendable {
 
         guard byID.count == expectedCount else { return nil }
         return (0..<expectedCount).map { byID[$0] ?? "?" }
-    }
-
-    /// Derives a human-readable Apple Silicon chip name from `hw.model`.
-    ///
-    /// Apple Silicon model identifiers follow the pattern "Mac<YY>,<N>".
-    /// We map the known ones; anything unrecognised falls back to the raw
-    /// identifier so the user at least sees something meaningful.
-    ///
-    /// The table is a fallback, consulted only when `machdep.cpu.brand_string`
-    /// is unavailable, and it may lag behind newly released models.
-    private func appleChipName() -> String? {
-        guard let model = sysctlString("hw.model") else { return nil }
-
-        // Mapping based on Apple's documented Model Identifier list.
-        //
-        // No "skip anything that starts with MacBook/iMac" pre-filter here: the
-        // first Apple Silicon Macs kept the old-style identifiers
-        // ("MacBookAir10,1", "MacBookPro17,1", "MacBookPro18,1"…), so such a guard
-        // would make every one of those table entries unreachable and report the raw
-        // identifier as the chip name. Intel Macs simply miss the table and fall
-        // through to the identifier-shaped check below.
-        let table: [String: String] = [
-            // M1 family
-            "Mac12,1": "Apple M1",
-            "MacBookAir10,1": "Apple M1",
-            "MacBookPro17,1": "Apple M1",
-            "MacBookPro18,1": "Apple M1 Pro",
-            "MacBookPro18,2": "Apple M1 Pro",
-            "MacBookPro18,3": "Apple M1 Max",
-            "MacBookPro18,4": "Apple M1 Max",
-            "Mac13,1": "Apple M1 Pro",
-            "Mac13,2": "Apple M1 Max",
-            "Mac14,3": "Apple M1 Ultra",
-            // M2 family
-            "Mac14,2": "Apple M2",
-            "Mac14,15": "Apple M2",
-            "Mac14,7": "Apple M2",
-            "Mac14,5": "Apple M2 Pro",
-            "Mac14,9": "Apple M2 Pro",
-            "Mac14,6": "Apple M2 Max",
-            "Mac14,10": "Apple M2 Max",
-            "Mac14,8": "Apple M2 Ultra",
-            "Mac14,12": "Apple M2 Ultra",
-            "Mac14,13": "Apple M2",
-            "Mac14,14": "Apple M2",
-            // M3 family
-            "Mac15,3": "Apple M3",
-            "Mac15,13": "Apple M3",
-            "Mac15,6": "Apple M3 Pro",
-            "Mac15,7": "Apple M3 Pro",
-            "Mac15,8": "Apple M3 Max",
-            "Mac15,9": "Apple M3 Max",
-            "Mac15,10": "Apple M3 Max",
-            "Mac15,11": "Apple M3 Max",
-            "Mac15,12": "Apple M3 Ultra",
-            "Mac15,14": "Apple M3 Ultra",
-            // M4 family
-            "Mac16,1": "Apple M4",
-            "Mac16,2": "Apple M4",
-            "Mac16,3": "Apple M4",
-            "Mac16,5": "Apple M4 Pro",
-            "Mac16,6": "Apple M4 Pro",
-            "Mac16,7": "Apple M4 Pro",
-            "Mac16,8": "Apple M4 Pro",
-            "Mac16,9": "Apple M4 Max",
-            "Mac16,10": "Apple M4",        // Mac mini (M4)
-            "Mac16,11": "Apple M4 Pro",    // Mac mini (M4 Pro)
-            "Mac16,12": "Apple M4",        // MacBook Air 13" (M4)
-            "Mac16,13": "Apple M4",        // MacBook Air 15" (M4)
-            "Mac16,15": "Apple M4 Max",    // Mac Studio (M4 Max)
-        ]
-        if let known = table[model] { return known }
-
-        // Unknown identifier. Only claim "Apple Silicon" for the modern
-        // "Mac<NN>,<N>" shape that Apple has used exclusively since the M2 — an
-        // unrecognised "iMac20,1" is an Intel Mac and must not be labelled
-        // Apple Silicon. Anything else falls back to the raw identifier.
-        // e.g. "Mac17,1" → "Apple Silicon (Mac17,1)"
-        let isModernIdentifier = model.hasPrefix("Mac")
-            && !model.hasPrefix("MacBook") && !model.hasPrefix("MacPro")
-            && !model.hasPrefix("MacMini") && !model.hasPrefix("Macmini")
-        return isModernIdentifier ? "Apple Silicon (\(model))" : nil
     }
 
     private func sysctlString(_ name: String) -> String? {

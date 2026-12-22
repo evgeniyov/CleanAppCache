@@ -240,23 +240,6 @@ public final class DashboardViewModel: ObservableObject {
         return result.items.contains { $0.category == .trash && selectedItems.contains($0.id) }
     }
 
-    /// True when the selection reaches into the system's folders
-    /// (`/Library/Caches`, `/var/log`, `/tmp`), where most entries belong to
-    /// root and go to the Trash only through Finder and a password. The
-    /// confirmation says so before the dialog appears.
-    public var selectionReachesSystemFolders: Bool {
-        guard let result = scanResult else { return false }
-        let uid = getuid()
-        return result.items.contains { item in
-            guard selectedItems.contains(item.id) else { return false }
-            if Self.systemRoots.contains(where: { item.url.path.hasPrefix($0) }) { return true }
-            // Something another account owns in the Trash (a bundle Finder
-            // moved there after a password) is erased as root.
-            var st = stat()
-            return item.category == .trash && lstat(item.url.path, &st) == 0 && st.st_uid != uid
-        }
-    }
-
     private static let systemRoots = [
         "/Library/Caches/", "/var/log/", "/private/var/log/", "/tmp/", "/private/tmp/"
     ]
@@ -271,10 +254,6 @@ public final class DashboardViewModel: ObservableObject {
             .reduce(0) { $0 &+ $1.size }
     }
 
-    public var formattedSelectedTrashSize: String {
-        Fmt.bytes(Int64(selectedTrashSize))
-    }
-
     public func deselectAll() {
         selectedItems.removeAll()
     }
@@ -282,29 +261,6 @@ public final class DashboardViewModel: ObservableObject {
     /// Selects only items in categories that are safe to clean by default.
     public func selectSafe() {
         selectedItems = Set(cleanableItems.filter(\.autoSelect).map(\.id))
-    }
-
-    /// Toggles selection of every item within a category.
-    public func toggleCategory(_ category: ScanCategory) {
-        guard let result = scanResult else { return }
-        let ids = result.items(for: category).map(\.id).filter { !excludedItemIDs.contains($0) }
-        guard !ids.isEmpty else { return }
-        if ids.allSatisfy({ selectedItems.contains($0) }) {
-            ids.forEach { selectedItems.remove($0) }
-        } else {
-            ids.forEach { selectedItems.insert($0) }
-        }
-    }
-
-    public func isCategoryFullySelected(_ category: ScanCategory) -> Bool {
-        guard let result = scanResult else { return false }
-        let ids = result.items(for: category).map(\.id).filter { !excludedItemIDs.contains($0) }
-        return !ids.isEmpty && ids.allSatisfy { selectedItems.contains($0) }
-    }
-
-    public func categoryHasItems(_ category: ScanCategory) -> Bool {
-        guard let result = scanResult else { return false }
-        return !result.items(for: category).isEmpty
     }
 
     public var selectedSize: UInt64 {

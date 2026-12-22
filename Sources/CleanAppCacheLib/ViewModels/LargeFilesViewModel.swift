@@ -239,8 +239,6 @@ public final class LargeFilesViewModel: ObservableObject {
         else { selected.insert(file.id) }
     }
 
-    public func clearSelection() { selected.removeAll() }
-
     public func deleteSelected() async {
         guard !isDeleting, !isScanning else { return }
         let toDelete = files.filter { selected.contains($0.id) }

@@ -54,14 +54,4 @@ public final class LoginItemsManager: ObservableObject {
             return false
         }
     }
-
-    public var statusDescription: String {
-        switch status {
-        case .enabled:           return "loginitems.status.enabled"
-        case .requiresApproval:  return "loginitems.status.requiresApproval"
-        case .notRegistered:     return "loginitems.status.notRegistered"
-        case .notFound:          return "loginitems.status.notFound"
-        @unknown default:        return "loginitems.status.notRegistered"
-        }
-    }
 }
