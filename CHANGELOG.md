@@ -4,7 +4,7 @@ Version headings use the form `## <version> — <YYYY-MM-DD>`. When you push a `
 section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 `## 1.0`.
 
-## Unreleased
+## 0.9.6 — 2026-12-22
 
 ### Changed
 
