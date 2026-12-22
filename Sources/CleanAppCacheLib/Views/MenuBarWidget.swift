@@ -211,15 +211,25 @@ public final class MenuBarController: ObservableObject {
         return lowPower ? 10 : 5
     }
 
+    /// A sample already due keeps its deadline when the interval changes.
+    /// Counting afresh would let someone who keeps opening and closing the
+    /// popover postpone alerts and history indefinitely.
+    nonisolated static func firstFire(pending: Date?, interval: TimeInterval, now: Date) -> Date {
+        let fresh = now.addingTimeInterval(interval)
+        return pending.map { min($0, fresh) } ?? fresh
+    }
+
     private func scheduleTimer() {
         let interval = Self.sampleInterval(screensAsleep: screensAsleep,
                                            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                                            popoverVisible: popoverVisible)
         guard samplingEnabled, timer?.timeInterval != interval else { return }
+        let pending = timer?.fireDate
         timer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        timer.fireDate = Self.firstFire(pending: pending, interval: interval, now: Date())
         // Lives for the whole process; without tolerance the kernel must honor
         // each deadline exactly and can never coalesce the wakeup. The
         // readout is only cadence-accurate anyway.

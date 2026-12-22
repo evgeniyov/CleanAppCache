@@ -54,11 +54,12 @@ final class DuplicateCancellationTests: XCTestCase {
 
     private static func footprint() -> UInt64 {
         var usage = rusage_info_current()
-        _ = withUnsafeMutablePointer(to: &usage) {
+        let status = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
                 proc_pid_rusage(getpid(), RUSAGE_INFO_CURRENT, $0)
             }
         }
+        XCTAssertEqual(status, 0)
         return usage.ri_phys_footprint
     }
 

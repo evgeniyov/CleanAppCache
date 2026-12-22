@@ -193,12 +193,7 @@ public struct MonitorHistorySnapshot: Codable, Equatable, Sendable {
     private static func pruneSeries(_ series: inout [MonitorHistoryPoint],
                                     cutoff: Date,
                                     now: Date) {
-        // `append` keeps a series in time order, so its ends say whether
-        // anything has expired without a walk over every point.
-        if let first = series.first, let last = series.last,
-           first.timestamp < cutoff || last.timestamp > now {
-            series.removeAll { $0.timestamp < cutoff || $0.timestamp > now }
-        }
+        series.removeAll { $0.timestamp < cutoff || $0.timestamp > now }
         if series.count > maxPointsPerSeries {
             series.removeFirst(series.count - maxPointsPerSeries)
         }

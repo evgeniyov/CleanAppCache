@@ -46,6 +46,17 @@ final class MenuBarLayoutTests: XCTestCase {
         XCTAssertLessThan(interval(asleep: true) * 1.1, MonitorHistorySnapshot.gapThreshold)
     }
 
+    func testChangingTheIntervalNeverPostponesASampleAlreadyDue() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func seconds(pending: TimeInterval?, interval: TimeInterval) -> TimeInterval {
+            MenuBarController.firstFire(pending: pending.map(now.addingTimeInterval),
+                                        interval: interval, now: now).timeIntervalSince(now)
+        }
+        XCTAssertEqual(seconds(pending: nil, interval: 5), 5)
+        XCTAssertEqual(seconds(pending: 1, interval: 10), 1)
+        XCTAssertEqual(seconds(pending: 14, interval: 5), 5)
+    }
+
     func testStackFoldsTemperatureIntoItsLoadColumn() {
         restoringSelection {
             XCTAssertEqual(metrics([.cpuLoad, .cpuTemp], .stack), [.cpuLoad])

@@ -113,6 +113,17 @@ final class MonitorHistoryTests: XCTestCase {
         XCTAssertEqual(snapshot.cpu.map(\.timestamp), [t0, t0.addingTimeInterval(5)])
     }
 
+    func testDecodingDropsExpiredAndFuturePointsWhateverTheirOrder() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let points = [-10.0, -4000, 10, -5].map {
+            MonitorHistoryPoint(timestamp: now.addingTimeInterval($0), value: $0)
+        }
+        let encoded = try JSONEncoder().encode(MonitorHistorySnapshot(cpu: points))
+
+        let decoded = try XCTUnwrap(MonitorHistorySnapshot.decode(from: encoded, now: now))
+        XCTAssertEqual(decoded.cpu.map(\.value), [-10, -5])
+    }
+
     func testLegacyV1HistoryMigratesWithReconstructedTimestamps() throws {
         struct Legacy: Encodable {
             var cpu: [Double]; var mem: [Double]
