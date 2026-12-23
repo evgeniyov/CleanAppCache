@@ -4,13 +4,13 @@ Version headings use the form `## <version> — <YYYY-MM-DD>`. When you push a `
 section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 `## 1.0`.
 
-## Unreleased
+## 0.9.7 — 2026-12-23
 
 ### Added
 
 - The uninstaller shows folders in Application Support, Caches and Logs that
   match an app by name under Possibly related. They are unchecked by default.
-  Checked folders go to the Trash with Undo after a successful uninstall.
+  Checked folders go to the Trash with Undo once the app is removed.
 
 ## 0.9.6 — 2026-12-22
 
