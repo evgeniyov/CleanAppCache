@@ -225,12 +225,17 @@
 "apps.associated" = "Связанные файлы";
 "apps.totalSize" = "Общий размер";
 "apps.confirmTitleFmt" = "Удалить %@?";
+"apps.possible" = "Возможно, связаны";
+"apps.possibleHint" = "Найдены по имени. В этих папках могут быть сохранения или данные другой программы. Выбранные папки переместятся в Корзину.";
+"apps.possibleSizeFmt" = "Возможно, связаны · %@";
+"apps.possibleConfirmTrashFmt" = "После удаления программы эти папки переместятся в Корзину (%@):\n%@";
+"apps.possibleConfirmKeepFmt" = "Останутся на месте: %@ (%@).";
 "apps.confirmMsgFmt" = "Будут удалены безвозвратно: %1$@ и %2$@ приложения. Отменить это нельзя.";
 "apps.uninstall" = "Удалить";
 "apps.uninstallFmt" = "Удалить (%@)";
 "apps.installedFmt" = "Установлено %@";
 "apps.batchConfirmFmt" = "Удалить %@?";
-"apps.batchConfirmMsg" = "Программы и их остаточные файлы удалятся безвозвратно, минуя Корзину.";
+"apps.batchConfirmMsg" = "Программы и связанные файлы удаляются безвозвратно, минуя Корзину.";
 "apps.confirmAdminFmt" = "macOS запросит пароль администратора: без него ваша учётная запись не может удалить %@ (установлено пакетом или из App Store).";
 "apps.confirmQuitFmt" = "Запущенные программы сначала будут закрыты: %@.";
 "apps.confirmSharedFmt" = "Настройки и данные %@ останутся — ими пользуется другая копия программы.";
@@ -521,6 +526,7 @@
 /* MARK: - Per-screen keys */
 "apps.a11y.detailsFmt" = "Показать подробности «%@»";
 "apps.a11y.revealFmt" = "Показать «%@» в Finder";
+"apps.a11y.selectPossibleFmt" = "Выбрать «%@» для перемещения в Корзину";
 "apps.a11y.selectFmt" = "Выбрать «%@» для пакетного удаления";
 "apps.assocFmt" = "%1$@ · %2$@";
 "apps.col.app" = "Приложение";
@@ -816,7 +822,7 @@
 "apps.subtitleFmt" = "%1$@ · %2$@ · %3$@";
 "apps.subtitleNoStaleFmt" = "%1$@ · %2$@";
 "apps.staleCountFmt" = "%@ не открывали больше трёх месяцев";
-"apps.deleteWarning" = "Приложение и его файлы удаляются без возврата";
+"apps.deleteWarning" = "Приложение и связанные файлы удаляются безвозвратно.";
 
 /* Security */
 "security.checks" = "Проверки";

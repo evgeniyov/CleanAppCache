@@ -1,17 +1,19 @@
 import XCTest
 @testable import CleanAppCacheLib
 
-func writeTestApplication(_ url: URL, id: String? = "com.example.fixture", name: String? = nil) throws {
+func writeTestApplication(_ url: URL, id: String? = "com.example.fixture", name: String? = nil,
+                          executable executableName: String = "fixture", displayName: String? = nil) throws {
     let contents = url.appendingPathComponent("Contents")
     let macOS = contents.appendingPathComponent("MacOS")
     try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
-    let executable = macOS.appendingPathComponent("fixture")
+    let executable = macOS.appendingPathComponent(executableName)
     if !FileManager.default.fileExists(atPath: executable.path) {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: executable)
     }
-    var info = ["CFBundleExecutable": "fixture", "CFBundlePackageType": "APPL"]
+    var info = ["CFBundleExecutable": executableName, "CFBundlePackageType": "APPL"]
     info["CFBundleIdentifier"] = id
     info["CFBundleName"] = name
+    info["CFBundleDisplayName"] = displayName
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         .write(to: contents.appendingPathComponent("Info.plist"))
 }

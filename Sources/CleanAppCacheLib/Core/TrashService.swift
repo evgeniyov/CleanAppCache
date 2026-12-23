@@ -91,7 +91,7 @@ public enum TrashService {
               validation: validation, mover: moveToTrash)
     }
 
-    private static func moveToTrash(_ url: URL) throws -> URL {
+    static func moveToTrash(_ url: URL) throws -> URL {
         guard !AppPaths.isTesting else {
             throw NSError(domain: "CleanAppCache.Tests", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Tests must inject a scratch Trash"])

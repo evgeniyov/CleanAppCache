@@ -134,7 +134,13 @@ These instructions apply to coding agents in this repository. Human contributors
   (`sharedDataWith`). Group Containers and app-group Application Scripts stay
   because their names do not establish exclusive ownership. Uninstall checks
   scan-time object and parent identities before ordinary and privileged deletions.
-  Changed targets require a rescan. `installedInventory()` adds the IDs of bundles inside
+  Changed targets require a rescan. For apps with a bundle ID and no other
+  installed copy, exact app-name matches in Application Support, Caches and
+  Logs appear separately as possibly related folders. The match checks the
+  bundle filename, name, display name and executable. Shared, protected and
+  symlinked folders stay out of this list, and competing app names exclude a
+  match. These folders are off by default and excluded from the app's size
+  and file count. `installedInventory()` adds the IDs of bundles inside
   apps, running apps, app names and vendor tokens for Leftovers.
 - `LeftoversManager` / `OrphanScanner` ask LaunchServices before treating an
   app as uninstalled, so an app run from outside `/Applications` keeps its data.
@@ -163,13 +169,17 @@ C wrapper, a command assembled from pieces) is not detected, so review for it.
   Large Files, Duplicates, Leftovers, Orphans, System Junk (including iPhone
   backups under `MobileSync/Backup`). Protected items go through Finder after
   a password and are put back with Finder's Put Back, not the Undo.
+  The uninstaller moves checked possibly related folders through TrashService
+  once the bundle is gone and rechecks scan-time identity and ownership
+  before each move. Confirmation lists the selected paths and size and totals
+  the folders that stay. Cleanup History records these moves as `trashedBytes`.
 - **Startup** leaves the items' files in place. The "turn off" action removes a login item
   (System Events), writes a per-user launchd override for user and global
   agents (no password), and disables daemons in the system domain as root
   after one password (`StartupManager.disableDaemons`).
 - **Permanent** (`DeletionService` or `tmutil`), always behind a confirmation
   that says the action is permanent: emptying the Trash (Smart Cleanup's Trash
-  category), the uninstaller (bundle and associated files), Developer caches
+  category), the uninstaller (bundle and bundle-associated files), Developer caches
   and build artifacts, Privacy browser data (history, cookies, site data), and Time Machine local
   snapshots. Undoing a Privacy cleanup would restore live session tokens.
   Privacy clears Firefox history inside `places.sqlite`, which also holds

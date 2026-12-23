@@ -14,6 +14,9 @@ public struct InstalledApp: Identifiable, Equatable, Sendable {
     public let version: String?
     public let size: UInt64
     public var associatedFiles: [AssociatedFile]
+    public internal(set) var possibleFiles: [AssociatedFile] = []
+
+    public var possibleBytes: UInt64 { possibleFiles.reduce(0) { $0 + $1.size } }
     /// When the .app was added to its folder (best "installed on" proxy), if known.
     public let installDate: Date?
     /// When the app was last *launched*, if the system knows — the uninstaller's
@@ -133,17 +136,27 @@ public actor AppManager {
     }
 
     public func findInstalledApps(progress: (@Sendable (Int, Int, String) -> Void)? = nil) async -> [InstalledApp] {
+        await findInstalledApps(in: Self.appRoots(includingSystem: false),
+                                ownershipRoots: Self.appRoots(includingSystem: true),
+                                library: FileManager.default.homeDirectoryForCurrentUser
+                                    .appendingPathComponent("Library"),
+                                progress: progress)
+    }
+
+    func findInstalledApps(in applicationRoots: [URL], ownershipRoots: [URL], library: URL,
+                           progress: (@Sendable (Int, Int, String) -> Void)? = nil) async -> [InstalledApp] {
         guard !Task.isCancelled else { return [] }
-        let appURLs = discoverAppBundles()
+        let appURLs = Self.appBundles(in: applicationRoots)
         guard !Task.isCancelled, !appURLs.isEmpty else { return [] }
         // List the ~/Library locations ONCE and match every app against the
         // in-memory index: O(dirs + apps × matches) instead of re-listing every
         // dir per app, which is O(apps × dirs).
-        let index = buildLibraryIndex()
+        let index = buildLibraryIndex(at: library)
         guard !Task.isCancelled else { return [] }
         // Needed so a `<bundleID>.`-prefix match cannot claim a sibling app's data.
         let installedIDs = installedBundleIDs()
         guard !Task.isCancelled else { return [] }
+        let possibleOwners = Self.bundleOwners(in: ownershipRoots, includingExecutable: true)
         let total = appURLs.count
 
         // Size apps concurrently. Each app's sizing spawns du subprocesses (bundle
@@ -161,7 +174,7 @@ public actor AppManager {
             while next < min(maxConcurrency, total), !Task.isCancelled {
                 let url = appURLs[next]
                 guard group.addTaskUnlessCancelled(operation: {
-                    Self.parse(url: url, index: index, installedIDs: installedIDs)
+                    Self.parse(url: url, index: index, installedIDs: installedIDs, possibleOwners: possibleOwners)
                 }) else { break }
                 next += 1
             }
@@ -177,7 +190,7 @@ public actor AppManager {
                 if next < total {
                     let url = appURLs[next]
                     guard group.addTaskUnlessCancelled(operation: {
-                        Self.parse(url: url, index: index, installedIDs: installedIDs)
+                        Self.parse(url: url, index: index, installedIDs: installedIDs, possibleOwners: possibleOwners)
                     }) else { break }
                     next += 1
                 }
@@ -185,7 +198,7 @@ public actor AppManager {
         }
         guard !Task.isCancelled else { return [] }
         if apps.contains(where: { $0.bundleIdentifier == nil && !$0.associatedFiles.isEmpty }) {
-            let owners = Self.installedNameOwners()
+            let owners = Self.installedNameOwners(in: ownershipRoots)
             for index in apps.indices where apps[index].bundleIdentifier == nil {
                 let app = apps[index]
                 if Self.otherNameOwner(named: app.name, outside: app.url, in: owners) {
@@ -211,6 +224,7 @@ public actor AppManager {
         for indices in byID.values where indices.count > 1 {
             for index in indices {
                 result[index].associatedFiles = []
+                result[index].possibleFiles = []
                 result[index].sharedDataWith = indices.first { $0 != index }.map { apps[$0].url }
             }
         }
@@ -355,14 +369,6 @@ public actor AppManager {
         "unknown", "test", "apps", "application"
     ]
 
-    /// Discovers `.app` bundles the user can uninstall: /Applications,
-    /// /Applications/Utilities, ~/Applications, plus one level into vendor
-    /// subfolders (e.g. /Applications/Setapp). System apps are deliberately
-    /// excluded — the uninstaller must never offer to delete Safari, Mail, etc.
-    private func discoverAppBundles() -> [URL] {
-        Self.appBundles(in: Self.appRoots(includingSystem: false))
-    }
-
     /// Where installed apps live. The uninstaller lists only the user's
     /// folders; ownership checks also count the system apps, whose data must
     /// never be taken for another app's.
@@ -425,24 +431,43 @@ public actor AppManager {
     nonisolated static func installedNameOwners(
         in roots: [URL] = appRoots(includingSystem: true)
     ) -> [String: Set<String>] {
-        var owners: [String: Set<String>] = [:]
+        bundleOwners(in: roots, includingExecutable: false).names
+    }
+
+    private struct BundleOwners: Sendable {
+        var names: [String: Set<String>] = [:]
+        var identifiers: [String: Set<String>] = [:]
+    }
+
+    private nonisolated static func bundleOwners(in roots: [URL], includingExecutable: Bool) -> BundleOwners {
+        var owners = BundleOwners()
         for url in appBundles(in: roots) {
             let path = url.standardizedFileURL.resolvingSymlinksInPath().path
             let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
                 ?? NSDictionary(contentsOf: url.appendingPathComponent("Info.plist"))
-            let names = [url.deletingPathExtension().lastPathComponent,
-                         info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String]
-            for name in names.compactMap({ $0 }) { owners[name.lowercased(), default: []].insert(path) }
+            for name in bundleNames(at: url, info: info, includingExecutable: includingExecutable) {
+                owners.names[name, default: []].insert(path)
+            }
+            if let id = info?["CFBundleIdentifier"] as? String {
+                owners.identifiers[id.lowercased(), default: []].insert(path)
+            }
         }
         return owners
+    }
+
+    private nonisolated static func bundleNames(at url: URL, info: NSDictionary?,
+                                                 includingExecutable: Bool) -> Set<String> {
+        let names = [url.deletingPathExtension().lastPathComponent,
+                     info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String,
+                     includingExecutable ? info?["CFBundleExecutable"] as? String : nil]
+        return Set(names.compactMap { $0?.lowercased() })
     }
 
     /// Lists the `~/Library` locations where apps keep per-app data, once,
     /// into a flat index. Each entry there is named after one bundle id —
     /// the folder, the plist, or the group container.
-    private func buildLibraryIndex() -> [LibraryEntry] {
+    private func buildLibraryIndex(at library: URL) -> [LibraryEntry] {
         let fm = FileManager.default
-        let library = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library")
         let searchPaths: [(String, AssociatedFileType)] = [
             ("Caches", .cache),
             ("Preferences", .preference),
@@ -480,7 +505,8 @@ public actor AppManager {
     private nonisolated static func parse(
         url: URL,
         index: [LibraryEntry],
-        installedIDs: Set<String>
+        installedIDs: Set<String>,
+        possibleOwners: BundleOwners
     ) -> InstalledApp? {
         guard !Task.isCancelled, let identity = RemovalIdentity(at: url, bundle: true),
               let plist = uninstallableBundleInfo(at: url) else { return nil }
@@ -500,7 +526,6 @@ public actor AppManager {
         let dateVals = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
         let installDate = dateVals?.addedToDirectoryDate ?? dateVals?.creationDate
 
-        guard identity.matches(url) else { return nil }
         var app = InstalledApp(
             url: url,
             name: name,
@@ -511,6 +536,25 @@ public actor AppManager {
             installDate: installDate,
             lastOpened: lastOpenedDate(of: url)
         )
+        if let bundleID, !otherNameOwner(named: bundleID, outside: url, in: possibleOwners.identifiers) {
+            let names = bundleNames(at: url, info: plist, includingExecutable: true)
+            let ids = Set(possibleOwners.identifiers.keys).union([bundleID.lowercased()])
+            let candidates = index.filter { entry in
+                [.support, .cache, .log].contains(entry.type)
+                    && names.contains(entry.lowerName)
+                    && !["cleanappcache", "cleanappcache-audit"].contains(entry.lowerName)
+                    && !associatedFiles.contains { $0.url == entry.url }
+                    && entry.identity.map { $0.object.mode & S_IFMT == S_IFDIR } == true
+                    && !otherNameOwner(named: entry.lowerName, outside: url, in: possibleOwners.names)
+                    && owningBundleID(of: entry.lowerName, installed: ids,
+                                      applicationExists: { !registeredCopies(of: $0, outside: url).isEmpty }) == nil
+                    && PathGuard.reject(entry.url) == nil
+            }
+            if !candidates.isEmpty && otherCopy(of: app) == nil {
+                app.possibleFiles = sizeFiles(candidates).sorted { $0.url.path < $1.url.path }
+            }
+        }
+        guard identity.matches(url) else { return nil }
         app.removalIdentity = identity
         return app
     }
@@ -634,7 +678,6 @@ public actor AppManager {
         installedIDs: Set<String>
     ) -> [AssociatedFile] {
         let appNameLower = appName.lowercased()
-        var files: [AssociatedFile] = []
         var matched: [LibraryEntry] = []
         for entry in index {
             guard Self.scriptOwnerMatches(entry.url, bundleID: bundleID) else { continue }
@@ -664,6 +707,11 @@ public actor AppManager {
             if match { matched.append(entry) }
         }
 
+        return sizeFiles(matched)
+    }
+
+    private nonisolated static func sizeFiles(_ matched: [LibraryEntry]) -> [AssociatedFile] {
+        var files: [AssociatedFile] = []
         // Size every match in one batched `du` instead of a subprocess each —
         // per-file subprocesses would dominate the cost of an uninstaller scan.
         guard !Task.isCancelled else { return [] }
@@ -745,6 +793,7 @@ public actor AppManager {
         /// app uses them.
         public var sharedDataKept = false
         public var freedBytes: UInt64 = 0
+        public var possibleTrash: TrashService.Result?
 
         public init(app: InstalledApp) { self.app = app }
     }
@@ -763,8 +812,9 @@ public actor AppManager {
     ///   Each app's data is chained after its bundle in that one command.
     /// - An app that shares its bundle id with another installed copy keeps
     ///   its associated files: they belong to both.
-    public func uninstall(_ apps: [InstalledApp], adminPrompt: String) async -> [UninstallResult] {
-        await uninstall(apps, adminPrompt: adminPrompt) { url in
+    public func uninstall(_ apps: [InstalledApp], adminPrompt: String,
+                          selectedPossibleFiles: Set<UUID> = []) async -> [UninstallResult] {
+        await uninstall(apps, adminPrompt: adminPrompt, selectedPossibleFiles: selectedPossibleFiles) { url in
             let paths = Set(NSWorkspace.shared.runningApplications.compactMap {
                 $0.isTerminated ? nil : $0.bundleURL?.standardizedFileURL.path
             })
@@ -774,7 +824,9 @@ public actor AppManager {
     }
 
     func uninstall(_ apps: [InstalledApp], adminPrompt: String,
+                   selectedPossibleFiles: Set<UUID> = [],
                    applicationRoots: [URL] = appRoots(includingSystem: true),
+                   trashMover: @Sendable (URL) throws -> URL = { try TrashService.moveToTrash($0) },
                    bundleIsRunning: @Sendable (URL) -> Bool?) async -> [UninstallResult] {
         var results = apps.map(UninstallResult.init(app:))
         invalidateBundleIDCache()
@@ -946,6 +998,34 @@ public actor AppManager {
             }
         }
 
+        // Runs after both ordinary and administrator removal, and depends only on
+        // the bundle: once it is gone the app leaves the list, so a folder skipped
+        // because some associated file failed could not be selected again.
+        for (index, app) in apps.enumerated() where results[index].bundleRemoved && !Task.isCancelled {
+            guard let bundleID = app.bundleIdentifier, app.sharedDataWith == nil,
+                  checks[index].sharedWith == nil else { continue }
+            let selected = app.possibleFiles.filter { selectedPossibleFiles.contains($0.id) }
+            guard !selected.isEmpty else { continue }
+            let identities = Dictionary(uniqueKeysWithValues: selected.compactMap { file in
+                file.removalIdentity.map { (file.url, $0) }
+            })
+            let urls = selected.map(\.url)
+            let validate: (URL) -> Bool = { url in
+                guard !Task.isCancelled, identities[url]?.matches(url) == true,
+                      RemovalCheck.isMissing(app.url), Self.otherCopy(of: app) == nil else { return false }
+                let owners = Self.bundleOwners(in: applicationRoots, includingExecutable: true)
+                let name = url.lastPathComponent.lowercased()
+                return owners.names[name] == nil
+                    && owners.identifiers[bundleID.lowercased()] == nil
+                    && Self.owningBundleID(of: name, installed: Set(owners.identifiers.keys),
+                                           applicationExists: {
+                                               !Self.registeredCopies(of: $0, outside: app.url).isEmpty
+                                           }) == nil
+            }
+            results[index].possibleTrash = TrashService.trash(
+                urls, validationObstacle: .changedSinceScan, validation: validate,
+                identities: identities, mover: trashMover)
+        }
         if results.contains(where: \.bundleRemoved) { invalidateBundleIDCache() }
         return results
     }

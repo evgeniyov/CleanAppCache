@@ -303,11 +303,19 @@ public struct AppsView: View {
             RowCheckbox(isOn: isOn)
                 .column(spec, "check")
 
-            Text(app.name)
-                .font(Typo.body)
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(1)
-                .column(spec, "name")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                    .font(Typo.body)
+                    .foregroundStyle(Palette.textPrimary)
+                if !app.possibleFiles.isEmpty {
+                    Text(loc.f("apps.possibleSizeFmt",
+                               app.possibleBytes == 0 ? Fmt.zeroBytes : Fmt.bytes(app.possibleBytes)))
+                        .font(Typo.footnote)
+                        .foregroundStyle(Palette.textSecondary)
+                }
+            }
+            .lineLimit(1)
+            .column(spec, "name")
 
             Text(app.version ?? Fmt.none)
                 .font(Typo.numeric(12, weight: .regular))
@@ -462,6 +470,7 @@ struct AppDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     let app: InstalledApp
     @State private var showAllFiles = false
+    @State private var selectedPossibleFiles: Set<UUID> = []
 
     /// Apps with hundreds of leftover files exist (Adobe, Office); the rest is
     /// one click away rather than silently cut off.
@@ -472,7 +481,13 @@ struct AppDetailSheet: View {
             headerSection
             VStack(spacing: 0) {
                 locationRow
-                filesSection
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        filesSection
+                        possibleFilesSection
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 bottomBar
             }
             .card()
@@ -525,35 +540,59 @@ struct AppDetailSheet: View {
         }
     }
 
+    @ViewBuilder
     private var filesSection: some View {
-        VStack(spacing: 0) {
-            TableSectionHeader(loc.s("apps.associated"), trailing: associatedSummary)
+        TableSectionHeader(loc.s("apps.associated"), trailing: associatedSummary)
 
-            if let other = app.sharedDataWith {
-                TableFootnoteRow(text: loc.f("apps.sharedDataFmt",
-                                             other.deletingPathExtension().lastPathComponent))
-                Spacer(minLength: 0)
-            } else if app.associatedFiles.isEmpty {
-                TableFootnoteRow(text: loc.s("apps.noAssociated"))
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { index, file in
-                            fileRow(file).staggeredAppear(index: index)
-                        }
-                        if let hidden = hiddenFiles {
-                            TableFootnoteRow(
-                                text: loc.f("footnote.moreFmt", "\(hidden.count)", hidden.size),
-                                actionTitle: loc.s("footnote.showAll"),
-                                action: { showAllFiles = true }
-                            )
-                        }
+        if let other = app.sharedDataWith {
+            TableFootnoteRow(text: loc.f("apps.sharedDataFmt",
+                                         other.deletingPathExtension().lastPathComponent))
+        } else if app.associatedFiles.isEmpty {
+            TableFootnoteRow(text: loc.s("apps.noAssociated"))
+        } else {
+            ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { index, file in
+                fileRow(file).staggeredAppear(index: index)
+            }
+            if let hidden = hiddenFiles {
+                TableFootnoteRow(
+                    text: loc.f("footnote.moreFmt", "\(hidden.count)", hidden.size),
+                    actionTitle: loc.s("footnote.showAll"),
+                    action: { showAllFiles = true }
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var possibleFilesSection: some View {
+        if !app.possibleFiles.isEmpty {
+            TableSectionHeader(loc.s("apps.possible"))
+            TableFootnoteRow(text: loc.s("apps.possibleHint"))
+            ForEach(app.possibleFiles) { file in
+                let selected = selectedPossibleFiles.contains(file.id)
+                ListRow(
+                    title: file.name,
+                    detail: file.url.path,
+                    detailStyle: .path,
+                    icon: .symbol(file.type.icon),
+                    selection: .checkbox(isOn: selected, enabled: true),
+                    height: Metric.nestedRow + 2,
+                    isSelected: selected,
+                    accessibility: loc.f("apps.a11y.selectPossibleFmt", file.name),
+                    action: {
+                        if selected { selectedPossibleFiles.remove(file.id) }
+                        else { selectedPossibleFiles.insert(file.id) }
+                    },
+                    meta: { RowValue(file.size == 0 ? Fmt.zeroBytes : file.formattedSize, width: 78) }
+                )
+                .help(file.url.path)
+                .contextMenu {
+                    Button(loc.s("common.revealInFinder")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([file.url])
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func fileRow(_ file: AssociatedFile) -> some View {
@@ -600,7 +639,7 @@ struct AppDetailSheet: View {
             Button(viewModel.isUninstalling
                    ? loc.s("apps.uninstalling")
                    : loc.f("apps.uninstallFmt", app.formattedSize)) {
-                viewModel.prepareUninstall([app], from: .detail)
+                viewModel.prepareUninstall([app], from: .detail, selectedPossibleFiles: selectedPossibleFiles)
             }
             .buttonStyle(PrimaryButtonStyle(tint: Palette.dangerFill))
             .disabled(viewModel.isUninstalling || viewModel.isPreparing)

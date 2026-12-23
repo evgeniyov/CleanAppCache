@@ -92,6 +92,17 @@ public final class AppsViewModel: ObservableObject {
         public let id = UUID()
         public let origin: Origin
         public let checks: [AppManager.UninstallCheck]
+        let selectedPossibleFiles: Set<UUID>
+
+        var possibleToTrash: [AssociatedFile] {
+            checks.filter { $0.sharedWith == nil && $0.app.sharedDataWith == nil }
+                .flatMap { $0.app.possibleFiles.filter { selectedPossibleFiles.contains($0.id) } }
+        }
+
+        var possibleToKeep: [AssociatedFile] {
+            let moving = Set(possibleToTrash.map(\.id))
+            return apps.flatMap { $0.possibleFiles.filter { !moving.contains($0.id) } }
+        }
 
         public var apps: [InstalledApp] { checks.map(\.app) }
         public var totalBytes: UInt64 { apps.reduce(0) { $0 + $1.totalSize } }
@@ -110,13 +121,15 @@ public final class AppsViewModel: ObservableObject {
 
     /// Checks `targets` and then asks for confirmation through
     /// `pendingUninstall`.
-    public func prepareUninstall(_ targets: [InstalledApp], from origin: PendingUninstall.Origin) {
+    public func prepareUninstall(_ targets: [InstalledApp], from origin: PendingUninstall.Origin,
+                                 selectedPossibleFiles: Set<UUID> = []) {
         guard !targets.isEmpty, !isPreparing, !isUninstalling, !isBatchWorking else { return }
         isPreparing = true
         Task {
             let checks = await appManager.check(targets)
             self.isPreparing = false
-            self.pendingUninstall = PendingUninstall(origin: origin, checks: checks)
+            self.pendingUninstall = PendingUninstall(origin: origin, checks: checks,
+                                                      selectedPossibleFiles: selectedPossibleFiles)
         }
     }
 
@@ -142,6 +155,18 @@ public final class AppsViewModel: ObservableObject {
         if !pending.sharedData.isEmpty {
             parts.append(loc.f("apps.confirmSharedFmt", Self.names(pending.sharedData)))
         }
+        let moving = pending.possibleToTrash
+        if !moving.isEmpty {
+            let bytes = moving.reduce(UInt64(0)) { $0 + $1.size }
+            parts.append(loc.f("apps.possibleConfirmTrashFmt", bytes == 0 ? Fmt.zeroBytes : Fmt.bytes(bytes),
+                               moving.map { $0.url.path }.joined(separator: "\n")))
+        }
+        let keeping = pending.possibleToKeep
+        if !keeping.isEmpty {
+            let bytes = keeping.reduce(UInt64(0)) { $0 + $1.size }
+            parts.append(loc.f("apps.possibleConfirmKeepFmt", Fmt.plural("plural.folders", keeping.count),
+                               bytes == 0 ? Fmt.zeroBytes : Fmt.bytes(bytes)))
+        }
         return parts.joined(separator: "\n\n")
     }
 
@@ -160,7 +185,8 @@ public final class AppsViewModel: ObservableObject {
 
         let results = await appManager.uninstall(
             targets, adminPrompt: loc.f("apps.adminPromptFmt",
-                              Self.names(pending.needsAdmin.isEmpty ? targets : pending.needsAdmin)))
+                              Self.names(pending.needsAdmin.isEmpty ? targets : pending.needsAdmin)),
+            selectedPossibleFiles: Set(pending.possibleToTrash.map(\.id)))
 
         var removedApps: [InstalledApp] = []
         var freed: UInt64 = 0
@@ -198,10 +224,16 @@ public final class AppsViewModel: ObservableObject {
         let removedIDs = Set(removedApps.map(\.url))
         apps.removeAll { removedIDs.contains($0.url) }
         batchSelection.subtract(removedApps.map(\.id))
+        let trashResults = results.compactMap(\.possibleTrash)
+        let trashed = trashResults.flatMap(\.trashed)
+        var record: UUID?
         if !removedApps.isEmpty {
             await StorageManager.shared.invalidate(
-                deleted: removedApps.flatMap { [$0.url] + $0.associatedFiles.map(\.url) })
-            CleanupHistory.shared.log(.uninstaller, items: removedItems, freedBytes: freed)
+                deleted: removedApps.flatMap { [$0.url] + $0.associatedFiles.map(\.url) }
+                    + trashed.map(\.original))
+            record = CleanupHistory.shared.log(.uninstaller, items: removedItems + trashed.count,
+                                               freedBytes: freed,
+                                               trashedBytes: trashResults.reduce(0) { $0 + $1.freedBytes })
         }
         isUninstalling = false
         isBatchWorking = false
@@ -244,6 +276,11 @@ public final class AppsViewModel: ObservableObject {
                               escalation: nil, permanent: true)
         RemovalReport.present(failed: assocFailures, obstacles: assocObstacles,
                               escalation: nil, permanent: true)
+        for result in trashResults {
+            TrashService.presentToast(result) { [record] in
+                TrashService.presentRestore(TrashService.restore(result.trashed, recordingUndoOf: record))
+            }
+        }
     }
 
     // MARK: - Batch selection

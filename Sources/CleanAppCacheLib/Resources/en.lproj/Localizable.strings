@@ -225,12 +225,17 @@
 "apps.associated" = "Associated Files";
 "apps.totalSize" = "Total Size";
 "apps.confirmTitleFmt" = "Uninstall %@?";
+"apps.possible" = "Possibly related";
+"apps.possibleHint" = "Found by name. These folders may contain saves or belong to another app. Selected folders go to the Trash.";
+"apps.possibleSizeFmt" = "Possibly related · %@";
+"apps.possibleConfirmTrashFmt" = "Once the app is removed, these folders will move to the Trash (%@):\n%@";
+"apps.possibleConfirmKeepFmt" = "%@ (%@) will stay in place.";
 "apps.confirmMsgFmt" = "%1$@ will be permanently deleted along with %2$@ it owns. This cannot be undone.";
 "apps.uninstall" = "Uninstall";
 "apps.uninstallFmt" = "Uninstall (%@)";
 "apps.installedFmt" = "Installed %@";
 "apps.batchConfirmFmt" = "Uninstall %@?";
-"apps.batchConfirmMsg" = "The apps and their leftover files are deleted permanently, bypassing the Trash.";
+"apps.batchConfirmMsg" = "The apps and their associated files are deleted permanently, bypassing the Trash.";
 "apps.confirmAdminFmt" = "macOS will ask for an administrator password: your account cannot remove %@ on its own (installed by a package or the App Store).";
 "apps.confirmQuitFmt" = "Running apps are quit first: %@.";
 "apps.confirmSharedFmt" = "The settings and data of %@ stay: another copy of the app uses them.";
@@ -521,6 +526,7 @@
 /* MARK: - Per-screen keys */
 "apps.a11y.detailsFmt" = "Show details for “%@”";
 "apps.a11y.revealFmt" = "Reveal “%@” in Finder";
+"apps.a11y.selectPossibleFmt" = "Select “%@” to move to the Trash";
 "apps.a11y.selectFmt" = "Select “%@” for batch uninstall";
 "apps.assocFmt" = "%1$@ · %2$@";
 "apps.col.app" = "Application";
@@ -815,7 +821,7 @@
 "apps.subtitleFmt" = "%1$@ · %2$@ · %3$@";
 "apps.subtitleNoStaleFmt" = "%1$@ · %2$@";
 "apps.staleCountFmt" = "%@ not opened in over three months";
-"apps.deleteWarning" = "The app and its files are deleted for good";
+"apps.deleteWarning" = "The app and its associated files are deleted permanently.";
 
 /* Security */
 "security.checks" = "Checks";
