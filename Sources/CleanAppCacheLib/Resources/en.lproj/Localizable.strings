@@ -1297,3 +1297,6 @@
 /* system */
 "monitor.unreadableFmt" = "System and other users · processes: %@";
 "monitor.unreadable.help" = "macOS does not let the app read these processes one by one. Activity Monitor lists them by name. The CPU figure is an upper limit: it also includes processes that have already quit.";
+"monitor.history.openOnly" = "Recorded only while Monitor is open";
+"monitor.history.gpu" = "Recorded while Monitor is open or GPU load is in the menu bar";
+"monitor.history.battery" = "No history is kept for the battery";

@@ -16,6 +16,22 @@ import Darwin
 enum MonitorMetric: String, CaseIterable, Identifiable {
     case cpu, memory, gpu, network, disk, battery
     var id: String { rawValue }
+
+    /// Explains a chart that is mostly blank because nothing recorded the
+    /// metric while Monitor was closed. The menu bar sampler always records CPU
+    /// and memory, so a blank there has another cause and gets no note.
+    func historyNoteKey(points: [MonitorHistoryPoint], window: TimeInterval) -> String? {
+        let recorded = MonitorHistorySnapshot.segments(from: points).reduce(0.0) { sum, run in
+            guard let first = run.first, let last = run.last else { return sum }
+            return sum + last.timestamp.timeIntervalSince(first.timestamp)
+        }
+        guard recorded < window / 2 else { return nil }
+        switch self {
+        case .network, .disk:         return "monitor.history.openOnly"
+        case .gpu:                    return "monitor.history.gpu"
+        case .cpu, .memory, .battery: return nil
+        }
+    }
 }
 
 /// The chart window (1 minute / 10 minutes / 1 hour).
@@ -229,6 +245,8 @@ public struct MonitorView: View {
                          windowEnd: windowEnd,
                          maxValue: chartCeiling,
                          axisPast: axisPast,
+                         note: historyNote(points, snap),
+                         placeholder: metric == .battery ? loc.s("monitor.history.battery") : nil,
                          range: $range)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .card()
@@ -295,10 +313,16 @@ public struct MonitorView: View {
     }
 
     /// The window the chart draws. Battery has no history — the sampler records
-    /// none — so it draws guides and no line rather than a fabricated curve.
+    /// none — so its chart says that instead of drawing a line.
     private func chartSeries(from start: Date, to end: Date) -> [MonitorHistoryPoint] {
         guard let series = historySeries else { return [] }
         return viewModel.historyStore.data.window(for: series, from: start, to: end)
+    }
+
+    private func historyNote(_ points: [MonitorHistoryPoint], _ snap: SystemSnapshot) -> String? {
+        // A Mac that reports no GPU load has nothing to record at any time.
+        if metric == .gpu, snap.gpuPercent == nil { return nil }
+        return metric.historyNoteKey(points: points, window: range.seconds).map { loc.s($0) }
     }
 
     private var chartCeiling: Double? {

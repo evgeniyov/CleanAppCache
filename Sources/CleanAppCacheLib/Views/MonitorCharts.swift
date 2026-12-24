@@ -80,6 +80,11 @@ struct MonitorChart: View {
     let maxValue: Double?
     /// Left-hand axis caption matching `windowStart`.
     let axisPast: String
+    /// Why part of the plot is blank; sits between the two axis captions.
+    var note: String? = nil
+    /// Replaces the plot, the range control and the axis for a metric without
+    /// history. They keep their space, so switching metrics moves nothing.
+    var placeholder: String? = nil
     @Binding var range: ChartRange
 
     var body: some View {
@@ -97,19 +102,41 @@ struct MonitorChart: View {
                                  options: ChartRange.allCases.map {
                                      SegmentOption(value: $0, label: loc.s($0.titleKey))
                                  })
+                    .opacity(placeholder == nil ? 1 : 0)
+                    .disabled(placeholder != nil)
+                    .accessibilityHidden(placeholder != nil)
             }
 
-            plot.frame(minHeight: 78, maxHeight: .infinity)
+            Group {
+                if let placeholder {
+                    Text(placeholder)
+                        .font(Typo.secondary)
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    plot
+                }
+            }
+            .frame(minHeight: 78, maxHeight: .infinity)
 
             HStack(spacing: 8) {
                 Text(axisPast)
                     .font(Typo.footnote)
                     .foregroundStyle(Palette.textTertiary)
                 Spacer(minLength: 8)
+                if let note {
+                    Text(note)
+                        .font(Typo.footnote)
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                }
                 Text(loc.s("monitor.axisNow"))
                     .font(Typo.footnote)
                     .foregroundStyle(Palette.textTertiary)
             }
+            .opacity(placeholder == nil ? 1 : 0)
+            .accessibilityHidden(placeholder != nil)
         }
         .padding(.horizontal, Metric.inset)
         .padding(.vertical, 14)
@@ -119,7 +146,7 @@ struct MonitorChart: View {
         // reader takes from it.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(latestText))
+        .accessibilityValue(Text(placeholder ?? latestText))
     }
 
     /// A ceiling means a percentage series; without one the history is a

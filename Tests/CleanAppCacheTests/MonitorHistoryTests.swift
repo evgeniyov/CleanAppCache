@@ -185,6 +185,26 @@ final class MonitorHistoryTests: XCTestCase {
         XCTAssertEqual(savedCPU(at: later), [1, 2, 3])
     }
 
+    func testBlankChartIsExplainedOnlyForMetricsRecordedWhileMonitorIsOpen() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func points(_ seconds: ClosedRange<Int>) -> [MonitorHistoryPoint] {
+            stride(from: seconds.lowerBound, through: seconds.upperBound, by: 2).map {
+                MonitorHistoryPoint(timestamp: start.addingTimeInterval(Double($0)), value: 1)
+            }
+        }
+        for metric in [MonitorMetric.network, .disk] {
+            XCTAssertEqual(metric.historyNoteKey(points: [], window: 600), "monitor.history.openOnly")
+            XCTAssertEqual(metric.historyNoteKey(points: points(580...600), window: 600), "monitor.history.openOnly")
+            // A short run at each edge leaves the middle blank.
+            XCTAssertNotNil(metric.historyNoteKey(points: points(0...20) + points(580...600), window: 600))
+            XCTAssertNil(metric.historyNoteKey(points: points(200...600), window: 600))
+        }
+        XCTAssertEqual(MonitorMetric.gpu.historyNoteKey(points: [], window: 600), "monitor.history.gpu")
+        for metric in [MonitorMetric.cpu, .memory, .battery] {
+            XCTAssertNil(metric.historyNoteKey(points: [], window: 600))
+        }
+    }
+
     @MainActor
     func testMonitorViewModelFlushesHistoryWhenWindowHides() async {
         let url = tempDir.appendingPathComponent("monitor-history.json")
