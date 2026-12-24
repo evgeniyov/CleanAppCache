@@ -46,7 +46,8 @@ CI (`.github/workflows/ci.yml`) runs the invariants on Linux and the rest on a
 macOS 15 runner. The runner is a virtual machine with no SMC, IOReport or
 battery. `SensorsTests` uses `TestHost.isVirtualMachine` (`kern.hv_vmm_present`)
 to skip hardware assertions there. Set `CAC_ASSUME_VM=1` to exercise the
-virtual-machine path on a real Mac.
+virtual-machine path on a real Mac. A push to `master` skips the macOS job when
+the same commit already passed on a `ci/` branch.
 
 ## Required checks and practices
 

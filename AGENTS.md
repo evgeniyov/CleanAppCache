@@ -272,8 +272,9 @@ C wrapper, a command assembled from pieces) is not detected, so review for it.
   area you changed and `Scripts/check_invariants.sh`, then push the commits to
   a `ci/<topic>` branch, which runs `ci.yml` (`gh run list --branch
   ci/<topic>`, `gh run watch <id>`). Once it is green, fast-forward `master`
-  to the branch, push `master` and delete the branch. `Scripts/verify.sh`
-  runs the same checks locally when CI is unavailable.
+  to the branch, push `master` and delete the branch. On `master`, CI skips
+  the macOS job when a `ci/` run of the same commit is already green.
+  `Scripts/verify.sh` runs the same checks locally when CI is unavailable.
 - CI uses the `macos-15` runner's default Xcode, whose older Swift compiler
   rejects some code the local toolchain accepts, so a change is not finished
   until its branch is green there. A red CI on `master` is fixed before

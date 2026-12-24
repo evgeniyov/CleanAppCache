@@ -31,8 +31,30 @@ jobs:
       - name: Localization parity, closed palette, one formatter
         run: ./Scripts/check_invariants.sh
 
+  # A fast-forwarded master carries a commit its ci/** branch already built, and
+  # a second build only adds another wait for a scarce macOS runner. Commits
+  # without a green ci/** run still get the full build, and so does a failed lookup.
+  already-built:
+    name: Look for a green ci/ run of this commit
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.lookup.outputs.passed }}
+    steps:
+      - id: lookup
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" \
+            --jq '[.workflow_runs[] | select(.head_branch | startswith("ci/"))] | length > 0') || passed=false
+          echo "passed=$passed" | tee -a "$GITHUB_OUTPUT"
+
   build-and-test:
     name: Build & Test (macOS)
+    needs: already-built
+    if: ${{ !cancelled() && needs.already-built.outputs.passed != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
