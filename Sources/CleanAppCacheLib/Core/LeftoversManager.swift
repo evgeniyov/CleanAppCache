@@ -35,14 +35,18 @@ public struct LeftoverGroup: Identifiable, Sendable {
     /// app's shared components rather than remains. Listed for the user to
     /// judge, never selected in bulk.
     public let uncertain: Bool
+    /// A large, long-untouched folder with a plain name. Nothing says which app
+    /// made it, and it may hold game saves. Always `uncertain` as well.
+    public let ownerUnknown: Bool
 
     public init(id: String, displayName: String, files: [LeftoverFile],
-                totalBytes: UInt64, uncertain: Bool = false) {
+                totalBytes: UInt64, uncertain: Bool = false, ownerUnknown: Bool = false) {
         self.id = id
         self.displayName = displayName
         self.files = files
         self.totalBytes = totalBytes
-        self.uncertain = uncertain
+        self.uncertain = uncertain || ownerUnknown
+        self.ownerUnknown = ownerUnknown
     }
 
     public var formattedSize: String {
@@ -110,14 +114,110 @@ public actor LeftoversManager {
             }
         }
 
-        return byBundle.map { bundleKey, files in
+        let unowned = Self.unownedFolders(in: lib.appendingPathComponent("Application Support"), inventory: inventory)
+        return (unowned + byBundle.map { bundleKey, files in
             let total = files.reduce(UInt64(0)) { $0 + $1.size }
             return LeftoverGroup(id: bundleKey, displayName: friendlyName(bundleKey),
                                  files: files.sorted { $0.size > $1.size }, totalBytes: total,
                                  uncertain: uncertainKeys.contains(bundleKey))
-        }
+        })
         .filter { $0.totalBytes > 0 }
         .sorted { $0.totalBytes > $1.totalBytes }
+    }
+
+    // MARK: Plain-name folders
+
+    static let unownedMinimumBytes: UInt64 = 50_000_000
+    static let unownedIdleTime: TimeInterval = 90 * 24 * 60 * 60
+    static let unownedEntryLimit = 100_000
+
+    /// Folders directly in Application Support whose plain name (`Comet`) says
+    /// nothing certain about their owner. Each becomes its own group.
+    nonisolated static func unownedFolders(
+        in directory: URL, inventory: AppManager.InstalledInventory,
+        minimumBytes: UInt64 = unownedMinimumBytes, entryLimit: Int = unownedEntryLimit
+    ) -> [LeftoverGroup] {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return contents.compactMap { url in
+            guard let identity = RemovalIdentity(at: url),
+                  let size = unownedFolderSize(url, inventory: inventory, minimumBytes: minimumBytes,
+                                               entryLimit: entryLimit),
+                  identity.matches(url), identity.object.matches(url) else { return nil }
+            let file = LeftoverFile(url: url, locationKey: "leftovers.loc.appSupport", size: size,
+                                    removalIdentity: identity)
+            return LeftoverGroup(id: url.lastPathComponent, displayName: url.lastPathComponent,
+                                 files: [file], totalBytes: size, ownerUnknown: true)
+        }
+    }
+
+    /// The folder's size when it is large, untouched for 90 days and claimed by
+    /// nothing installed; nil otherwise. Removal asks the same question again.
+    nonisolated static func unownedFolderSize(
+        _ url: URL, inventory: AppManager.InstalledInventory,
+        minimumBytes: UInt64 = unownedMinimumBytes, entryLimit: Int = unownedEntryLimit
+    ) -> UInt64? {
+        guard isUnownedPlainName(url.lastPathComponent, inventory: inventory),
+              PathGuard.reject(url) == nil,
+              isUntouched(url, since: Date().addingTimeInterval(-unownedIdleTime), entryLimit: entryLimit),
+              let size = try? FileManager.default.allocatedSize(of: url), size >= minimumBytes else { return nil }
+        return size
+    }
+
+    /// Compares letters and digits only, and accepts a shared beginning in
+    /// either direction: `BraveSoftware` belongs to vendor `brave`, `Blackmagic
+    /// Design` to `blackmagic-design`. Hiding a real leftover costs less than
+    /// offering an installed app's data.
+    nonisolated static func isUnownedPlainName(_ name: String, inventory: AppManager.InstalledInventory) -> Bool {
+        func plain(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter {
+                CharacterSet.alphanumerics.contains($0)
+            }))
+        }
+        let lower = name.lowercased()
+        let folder = plain(name)
+        // Two dots make a bundle id, which `classify` judges.
+        guard !name.hasPrefix("."), name.filter({ $0 == "." }).count < 2, !folder.isEmpty,
+              !lower.hasPrefix("com.apple"), !lower.hasPrefix("apple"), !folder.hasPrefix("cleanappcache"),
+              !systemFolders.contains(lower), !inventory.bundleIDs.contains(lower) else { return false }
+        return !inventory.names.union(inventory.vendors).contains { owner in
+            let owner = plain(owner)
+            if owner == folder { return true }
+            return (owner.count >= 4 && folder.hasPrefix(owner)) || (folder.count >= 4 && owner.hasPrefix(folder))
+        }
+    }
+
+    /// Folders macOS and Apple's own apps keep in Application Support under
+    /// plain names. MobileSync holds iPhone backups, which System Junk lists.
+    private static let systemFolders: Set<String> = [
+        "accounts", "addressbook", "animoji", "app store", "assistant", "audio", "automator", "caches",
+        "callhistorydb", "callhistorytransactions", "categories", "clouddocs", "cloudkit", "colorsync",
+        "compressor", "contactsd", "controlcenter", "coreparsec", "crashreporter", "developer",
+        "differentialprivacy", "diskimages", "dock", "dvd player", "facetime", "familycircled",
+        "fileprovider", "final cut pro", "gamekit", "garageband", "homeenergyd", "icdd", "icloud",
+        "icloudmailagent", "identityservicesd", "ilifemediabrowser", "imovie", "instruments",
+        "intelligenceflow", "knowledge", "locationaccessstored", "logic", "mainstage", "mobilesync",
+        "motion", "music", "networkserviceproxy", "passkit", "photos", "podcasts", "privatecloudcompute",
+        "quick look", "quicktime", "siri", "spotlight", "stickersd", "syncservices", "tipsd",
+        "translation", "transparencyd", "videosubscriptionsd", "wallpaper", "xcode"
+    ]
+
+    /// Whether nothing inside `folder` changed after `cutoff`. Every entry
+    /// counts, because writing into a file leaves its folder's date alone.
+    /// A folder too large to walk, or not fully readable, is not "untouched".
+    nonisolated static func isUntouched(_ folder: URL, since cutoff: Date, entryLimit: Int) -> Bool {
+        let cutoff = Int(cutoff.timeIntervalSince1970)
+        guard let root = FileSnapshot(at: folder), root.mode & S_IFMT == S_IFDIR,
+              root.modifiedSeconds < cutoff else { return false }
+        let failed = CancellationFlag()
+        guard let entries = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
+            errorHandler: { _, _ in failed.cancel(); return false }) else { return false }
+        var seen = 0
+        for case let entry as URL in entries {
+            seen += 1
+            guard seen <= entryLimit, let snapshot = FileSnapshot(at: entry),
+                  snapshot.modifiedSeconds < cutoff else { return false }
+        }
+        return !failed.isCancelled
     }
 
     /// A stale result cannot authorize removing a replacement or a reinstalled app's data.
@@ -131,17 +231,21 @@ public actor LeftoversManager {
         installationIsCurrent: @escaping @Sendable () -> Bool,
         applicationExists: @escaping @Sendable (String) -> Bool = {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil
-        }
+        },
+        unownedMinimumBytes: UInt64 = unownedMinimumBytes
     ) -> @Sendable (URL) -> Bool {
         let selected = Dictionary(groups.flatMap { group in
-            group.files.map { ($0.url, (file: $0, key: group.id, uncertain: group.uncertain)) }
+            group.files.map { ($0.url, (file: $0, group: group)) }
         }, uniquingKeysWith: { first, _ in first })
         return { url in
             guard let candidate = selected[url], installationIsCurrent(),
                   let identity = candidate.file.removalIdentity,
                   identity.matches(url), identity.object.matches(url) else { return false }
-            let verdict = Self.classify(candidate.key, inventory: inventory, applicationExists: applicationExists)
-            return verdict == .leftover || (verdict == .uncertain && candidate.uncertain)
+            if candidate.group.ownerUnknown {
+                return Self.unownedFolderSize(url, inventory: inventory, minimumBytes: unownedMinimumBytes) != nil
+            }
+            let verdict = Self.classify(candidate.group.id, inventory: inventory, applicationExists: applicationExists)
+            return verdict == .leftover || (verdict == .uncertain && candidate.group.uncertain)
         }
     }
 

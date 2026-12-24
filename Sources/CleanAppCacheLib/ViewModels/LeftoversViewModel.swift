@@ -66,7 +66,7 @@ public final class LeftoversViewModel: ObservableObject {
                 guard !left.isEmpty else { return nil }
                 return LeftoverGroup(id: group.id, displayName: group.displayName, files: left,
                                      totalBytes: left.reduce(0) { $0 + $1.size },
-                                     uncertain: group.uncertain)
+                                     uncertain: group.uncertain, ownerUnknown: group.ownerUnknown)
             }
             let record = CleanupHistory.shared.log(.leftovers, items: result.count, trashedBytes: result.freedBytes)
             TrashService.presentToast(result) { [weak self] in
@@ -80,7 +80,8 @@ public final class LeftoversViewModel: ObservableObject {
                         }
                         guard !files.isEmpty else { return nil }
                         return LeftoverGroup(id: group.id, displayName: group.displayName, files: files,
-                                             totalBytes: files.reduce(0) { $0 + $1.size }, uncertain: group.uncertain)
+                                             totalBytes: files.reduce(0) { $0 + $1.size },
+                                             uncertain: group.uncertain, ownerUnknown: group.ownerUnknown)
                     }
                 }
                 TrashService.presentRestore(restored.count)

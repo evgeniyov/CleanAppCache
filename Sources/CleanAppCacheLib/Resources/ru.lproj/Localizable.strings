@@ -941,7 +941,7 @@
 "leftovers.describes" = "папки и файлы приложений, которых больше нет";
 "leftovers.col.removed" = "Приложение удалено";
 "leftovers.vendorInstalled" = "Производитель ещё установлен — проверьте";
-"leftovers.willFind" = "Сгруппируем оставшиеся в ~/Library файлы по bundle ID.";
+"leftovers.willFind" = "Сгруппируем оставшиеся в ~/Library файлы по bundle ID и покажем большие папки, которые не менялись 90 дней.";
 
 "orphan.describes" = "агенты и демоны, которым нечего запускать";
 "orphan.willFind" = "Найдём LaunchAgents, демоны и хелперы, которым нечего запускать.";
@@ -1267,3 +1267,7 @@
 "overview.viewHistory" = "Вся история";
 "history.emptyTitle" = "Очисток пока не было";
 "history.openCleanup" = "Открыть Умную очистку";
+
+/* apps */
+"leftovers.ownerUnknown" = "Владелец неизвестен";
+"leftovers.mayHoldSaves" = "Возможны сохранения";

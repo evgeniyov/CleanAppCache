@@ -105,8 +105,10 @@ public struct LeftoversView: View {
                            path: locations(group),
                            // An uncertain group says why instead of naming an
                            // app it may not belong to.
-                           context: group.uncertain ? loc.s("leftovers.vendorInstalled") : group.displayName,
+                           context: group.ownerUnknown ? loc.s("leftovers.ownerUnknown")
+                               : group.uncertain ? loc.s("leftovers.vendorInstalled") : group.displayName,
                            bytes: group.totalBytes,
+                           caution: group.ownerUnknown ? loc.s("leftovers.mayHoldSaves") : nil,
                            // Ticked one by one, after a look, or not at all.
                            excludedFromSelectAll: group.uncertain)
         }

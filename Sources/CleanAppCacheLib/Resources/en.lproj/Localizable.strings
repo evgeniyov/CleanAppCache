@@ -940,7 +940,7 @@
 "leftovers.describes" = "folders and files of apps that are gone";
 "leftovers.col.removed" = "App removed";
 "leftovers.vendorInstalled" = "Vendor still installed — check first";
-"leftovers.willFind" = "We group what is left behind in ~/Library by bundle ID.";
+"leftovers.willFind" = "We group what is left behind in ~/Library by bundle ID and list large folders unchanged for 90 days.";
 
 "orphan.describes" = "agents and daemons with nothing left to launch";
 "orphan.willFind" = "We look for LaunchAgents, daemons and helpers with nothing to launch.";
@@ -1266,3 +1266,7 @@
 "overview.viewHistory" = "View all";
 "history.emptyTitle" = "No cleanups recorded yet";
 "history.openCleanup" = "Open Smart Cleanup";
+
+/* apps */
+"leftovers.ownerUnknown" = "Owner unknown";
+"leftovers.mayHoldSaves" = "May hold saves";

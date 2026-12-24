@@ -171,4 +171,72 @@ final class LeftoverRevalidationTests: XCTestCase {
         try Data("changed after restore".utf8).write(to: file.url)
         XCTAssertNil(file.refreshedAfterRestore())
     }
+
+    // MARK: Plain-name folders
+
+    /// `name/inner/data`, with every date moved back by `days`.
+    private func plainFolder(_ name: String, days: Double = 120) throws -> URL {
+        let folder = root.appendingPathComponent("Support").appendingPathComponent(name)
+        let inner = folder.appendingPathComponent("inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let data = inner.appendingPathComponent("data")
+        try Data(repeating: 1, count: 20_000).write(to: data)
+        for url in [data, inner, folder] { try age(url, days: days) }
+        return folder
+    }
+
+    private func age(_ url: URL, days: Double) throws {
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-days * 86_400)],
+                                              ofItemAtPath: url.path)
+    }
+
+    private func unowned(_ inventory: AppManager.InstalledInventory? = nil, minimumBytes: UInt64 = 10_000,
+                         entryLimit: Int = 100) -> [LeftoverGroup] {
+        LeftoversManager.unownedFolders(in: root.appendingPathComponent("Support"), inventory: inventory ?? empty,
+                                        minimumBytes: minimumBytes, entryLimit: entryLimit)
+    }
+
+    func testOldPlainFolderIsListedAsUnknownOwner() throws {
+        _ = try plainFolder("Moonbase Games")
+        let groups = unowned()
+        XCTAssertEqual(groups.map(\.id), ["Moonbase Games"])
+        XCTAssertTrue(groups.allSatisfy { $0.ownerUnknown && $0.uncertain })
+        XCTAssertTrue(unowned(minimumBytes: 50_000_000).isEmpty)
+        XCTAssertTrue(unowned(entryLimit: 1).isEmpty, "a folder too large to walk is not known to be untouched")
+    }
+
+    func testRecentContentHidesAFolderWithAnOldDate() throws {
+        let folder = try plainFolder("Moonbase")
+        try age(folder.appendingPathComponent("inner/data"), days: 5)
+        XCTAssertTrue(unowned().isEmpty)
+    }
+
+    func testSystemAndInstalledOwnersHidePlainFolders() throws {
+        for name in ["MobileSync", "AddressBook", "com.apple thing", "CleanAppCache-Audit", ".hidden"] {
+            XCTAssertFalse(LeftoversManager.isUnownedPlainName(name, inventory: empty), name)
+        }
+        let inventory = AppManager.InstalledInventory(
+            bundleIDs: [], names: ["prism launcher", "kimi-desktop", "ab"], vendors: ["blackmagic-design", "brave"])
+        for name in ["PrismLauncher", "kimi-desktop", "Blackmagic Design", "BraveSoftware", "Prism", "AB"] {
+            XCTAssertFalse(LeftoversManager.isUnownedPlainName(name, inventory: inventory), name)
+        }
+        for name in ["Comet", "CD Projekt Red", "Abacus"] {
+            XCTAssertTrue(LeftoversManager.isUnownedPlainName(name, inventory: inventory), name)
+        }
+    }
+
+    func testPlainFolderRemovalRechecksOwnerAgeAndSize() throws {
+        let folder = try plainFolder("Moonbase")
+        let group = try XCTUnwrap(unowned().first)
+        let url = group.files[0].url
+        func allowed(_ inventory: AppManager.InstalledInventory? = nil, minimumBytes: UInt64 = 10_000) -> Bool {
+            LeftoversManager.removalValidator(for: [group], inventory: inventory ?? empty, installationIsCurrent: { true },
+                applicationExists: { _ in false }, unownedMinimumBytes: minimumBytes)(url)
+        }
+        XCTAssertTrue(allowed())
+        XCTAssertFalse(allowed(minimumBytes: 50_000_000))
+        XCTAssertFalse(allowed(.init(bundleIDs: [], names: ["moonbase"], vendors: [])))
+        try age(folder.appendingPathComponent("inner/data"), days: 0)
+        XCTAssertFalse(allowed())
+    }
 }
