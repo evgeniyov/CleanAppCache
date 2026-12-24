@@ -282,7 +282,8 @@ public actor AppManager {
         /// Lowercased ids of installed apps, of every bundle inside them, and
         /// of running apps.
         public let bundleIDs: Set<String>
-        /// Lowercased app names: the bundle's file name and `CFBundleName`.
+        /// Lowercased app names: the bundle's file name, `CFBundleName`, display
+        /// name, executable and the folder names the app declares.
         public let names: Set<String>
         /// Vendor tokens of those ids (`microsoft`, `blackmagic-design`).
         public let vendors: Set<String>
@@ -308,8 +309,7 @@ public actor AppManager {
         for url in Self.appBundles(in: Self.appRoots(includingSystem: true)) {
             let info = infoPlist(of: url)
             if let id = info?["CFBundleIdentifier"] as? String { ids.insert(id.lowercased()) }
-            names.insert(url.deletingPathExtension().lastPathComponent.lowercased())
-            if let name = info?["CFBundleName"] as? String { names.insert(name.lowercased()) }
+            names.formUnion(Self.bundleNames(at: url, info: info, includingExecutable: true))
             for sub in Self.embeddedBundleFolders {
                 let folder = url.appendingPathComponent(sub)
                 guard let embedded = try? fm.contentsOfDirectory(
@@ -461,6 +461,7 @@ public actor AppManager {
                      info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String,
                      includingExecutable ? info?["CFBundleExecutable"] as? String : nil]
         return Set(names.compactMap { $0?.lowercased() })
+            .union(DeclaredAppNames.read(from: url, bundleID: info?["CFBundleIdentifier"] as? String))
     }
 
     /// Lists the `~/Library` locations where apps keep per-app data, once,

@@ -165,4 +165,75 @@ final class PossibleUninstallFilesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: selected.path))
         XCTAssertEqual(result.possibleTrash?.count, 1)
     }
+
+    // MARK: Declared folder names
+
+    private func asar(package: String, declaredSize: Int? = nil, offset: String = "0", headerSize: UInt32? = nil) throws -> Data {
+        let index = try JSONSerialization.data(withJSONObject: [
+            "files": ["package.json": ["size": declaredSize ?? package.utf8.count, "offset": offset] as [String: Any]]])
+        var data = Data()
+        for value in [4, headerSize ?? UInt32(index.count + 8), UInt32(index.count + 4), UInt32(index.count)] {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data + index + Data(package.utf8)
+    }
+
+    private func declare(_ bundle: URL, asar: Data? = nil, updater: String? = nil) throws {
+        let resources = bundle.appendingPathComponent("Contents/Resources")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try asar?.write(to: resources.appendingPathComponent("app.asar"))
+        try updater?.write(to: resources.appendingPathComponent("app-update.yml"), atomically: true, encoding: .utf8)
+    }
+
+    func testDeclaredElectronNamesBecomePossibleFiles() async throws {
+        let f = try fixture()
+        try declare(f.bundle, asar: asar(package: #"{"name":"@acme/desk","productName":"Skyline"}"#),
+                    updater: "provider: generic\nupdaterCacheDirName: '@acmedesk-updater'\n")
+        let expected = [try f.folder("Skyline"), try f.folder("@acme"), try f.folder("@acmedesk-updater", in: "Caches")]
+        _ = try f.folder("desk")
+        let app = try await f.scan()
+        XCTAssertEqual(Set(app.possibleFiles.map(\.name)), Set(expected.map(\.lastPathComponent)))
+        XCTAssertTrue(app.associatedFiles.isEmpty)
+    }
+
+    func testNamesAnotherAppDeclaresAreExcluded() async throws {
+        let f = try fixture()
+        try declare(f.bundle, asar: asar(package: #"{"name":"@acme/desk","productName":"Skyline"}"#))
+        let other = f.applications.appendingPathComponent("Other.app")
+        try writeTestApplication(other, id: "dev.cleanappcache.fixture.other")
+        try declare(other, asar: asar(package: #"{"name":"@acme/notes","productName":"skyline"}"#))
+        _ = try f.folder("Skyline")
+        _ = try f.folder("@acme")
+        let app = try await f.scan()
+        XCTAssertTrue(app.possibleFiles.isEmpty)
+    }
+
+    func testMalformedDeclarationsYieldNoNames() throws {
+        let f = try fixture()
+        let package = #"{"name":"skyline"}"#
+        try declare(f.bundle, asar: asar(package: package))
+        XCTAssertEqual(DeclaredAppNames.read(from: f.bundle, bundleID: nil), ["skyline"])
+        let broken: [Data] = [
+            Data(), Data(repeating: 0xFF, count: 64),
+            try asar(package: package).prefix(40),
+            try asar(package: package, declaredSize: 4_000),
+            try asar(package: package, declaredSize: -1),
+            try asar(package: package, offset: "-5"),
+            try asar(package: package, offset: "9223372036854775807"),
+            try asar(package: package, headerSize: 0),
+            try asar(package: package, headerSize: .max),
+            try asar(package: "[1,2]"),
+            try asar(package: #"{"name":"../Google","productName":"a/b/c"}"#),
+            try asar(package: #"{"name":"..","productName":""}"#)
+        ]
+        for (index, data) in broken.enumerated() {
+            try declare(f.bundle, asar: data, updater: "updaterCacheDirName: ../x\n")
+            XCTAssertEqual(DeclaredAppNames.read(from: f.bundle, bundleID: nil), [], "case \(index)")
+        }
+    }
+
+    func testTelegramFolderComesFromTheBundleIDTable() throws {
+        let f = try fixture()
+        XCTAssertEqual(DeclaredAppNames.read(from: f.bundle, bundleID: "com.tdesktop.Telegram"), ["telegram desktop"])
+    }
 }

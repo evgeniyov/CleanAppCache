@@ -226,7 +226,7 @@
 "apps.totalSize" = "Total Size";
 "apps.confirmTitleFmt" = "Uninstall %@?";
 "apps.possible" = "Possibly related";
-"apps.possibleHint" = "Found by name. These folders may contain saves or belong to another app. Selected folders go to the Trash.";
+"apps.possibleHint" = "Found by name. These folders may contain saves, your account sign-in or another app’s data. Selected folders go to the Trash.";
 "apps.possibleSizeFmt" = "Possibly related · %@";
 "apps.possibleConfirmTrashFmt" = "Once the app is removed, these folders will move to the Trash (%@):\n%@";
 "apps.possibleConfirmKeepFmt" = "%@ (%@) will stay in place.";
