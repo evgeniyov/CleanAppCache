@@ -1271,3 +1271,7 @@
 /* apps */
 "leftovers.ownerUnknown" = "Владелец неизвестен";
 "leftovers.mayHoldSaves" = "Возможны сохранения";
+"startup.appMissing" = "Программа не найдена";
+"startup.appMissingSameName" = "Программа не найдена. Есть элементы с таким же именем, удалите в Системных настройках";
+"startup.settingsNote" = "Часть элементов, которые программы добавляют сами, видна только в Системных настройках.";
+"startup.openSettings" = "Открыть объекты входа";

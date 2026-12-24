@@ -44,10 +44,16 @@ public final class StartupViewModel: ObservableObject {
         }
     }
 
-    /// Items `turnOff` would change: login items, and agents or daemons
-    /// that are still on. An already-disabled job has nothing to switch off.
+    public func openLoginItemsSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.Extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Items `turnOff` would change: login items it can tell apart, and
+    /// agents or daemons that are still on. An already-disabled job has nothing to switch off.
     public static func actionable(_ chosen: [StartupItem]) -> [StartupItem] {
-        chosen.filter { $0.scope == .loginItem || $0.isEnabled }
+        chosen.filter { $0.scope == .loginItem ? !$0.isAmbiguous : $0.isEnabled }
     }
 
     /// Switches the chosen items off, each the way its kind allows, and

@@ -42,7 +42,7 @@ public struct StartupView: View {
     public init() {}
 
     public var body: some View {
-        content
+        VStack(spacing: 0) { content }
             .background(Palette.background)
             // The sizes are measured inside `scan()`, so they are ready the moment
             // scanning ends; this only carries them across the actor boundary.
@@ -91,7 +91,23 @@ public struct StartupView: View {
                 }
             )
             .disabled(viewModel.isTurningOff)
+            if viewModel.hasScanned, !viewModel.isScanning { settingsNote }
         }
+    }
+
+    /// Apps can register background items inside their own bundle. Only macOS
+    /// has the full list, and reading it takes an administrator.
+    private var settingsNote: some View {
+        HStack(spacing: 8) {
+            Text(loc.s("startup.settingsNote"))
+                .font(Typo.secondary)
+                .foregroundStyle(Palette.textSecondary)
+            Spacer(minLength: 8)
+            Button(loc.s("startup.openSettings")) { viewModel.openLoginItemsSettings() }
+                .buttonStyle(.secondaryAction)
+        }
+        .padding(.horizontal, Metric.gutter)
+        .padding(.bottom, Metric.contentBottom)
     }
 
     private var config: ScanResultConfig {
@@ -145,14 +161,15 @@ public struct StartupView: View {
                            title: item.displayName,
                            // Which binary the entry actually starts — the launchd
                            // label only when there is no program to name.
-                           path: item.program.isEmpty
-                               ? item.label
+                           path: item.isAppMissing
+                               ? loc.s(item.isAmbiguous ? "startup.appMissingSameName" : "startup.appMissing")
+                               : item.program.isEmpty ? item.label
                                : (item.program as NSString).abbreviatingWithTildeInPath,
                            context: impact(item),
                            // Size of exactly the path printed above, so the figure
                            // is checkable in Finder. Missing program → 0 → "—".
                            bytes: programBytes[item.id] ?? 0,
-                           excludedFromSelectAll: !item.isEnabled)
+                           excludedFromSelectAll: !item.isEnabled || item.isAmbiguous)
         }
     }
 
@@ -160,6 +177,8 @@ public struct StartupView: View {
     /// entry: what triggers it, and whose it is. The scope is the half that says
     /// whether the user can switch it off without an administrator.
     private func impact(_ item: StartupItem) -> String {
+        // With its app gone the entry starts nothing.
+        if item.isAppMissing { return loc.s(Self.scopeKey(item.scope)) }
         let trigger: String
         if !item.isEnabled          { trigger = loc.s("startup.disabled") }
         else if item.runAtLoad      { trigger = loc.s("startup.runAtLoad") }

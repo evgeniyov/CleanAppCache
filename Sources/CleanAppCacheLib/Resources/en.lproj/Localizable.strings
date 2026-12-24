@@ -1270,3 +1270,7 @@
 /* apps */
 "leftovers.ownerUnknown" = "Owner unknown";
 "leftovers.mayHoldSaves" = "May hold saves";
+"startup.appMissing" = "App not found";
+"startup.appMissingSameName" = "App not found. Several items share this name, remove it in System Settings";
+"startup.settingsNote" = "Some items that apps add themselves appear only in System Settings.";
+"startup.openSettings" = "Open Login Items";

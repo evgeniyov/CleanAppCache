@@ -174,12 +174,56 @@ final class StartupToggleTests: XCTestCase {
         }
         XCTAssertFalse(ambiguous)
 
-        let noPath = try XCTUnwrap(StartupManager.parseLoginItems("Editor\t").first)
-        let refused = await StartupManager.removeLoginItem(noPath) { _, _, _ in
-            XCTFail("A row without a path must never reach System Events")
+    }
+
+    @MainActor
+    func testLoginItemsOfMissingAppsAreSeparateRowsRemovedByName() async throws {
+        let rows = StartupManager.parseLoginItems("Shot.tool\tmissing value\nEditor\t\nTwin\tmissing value\nTwin\t/Applications/Twin.app\nSame\tmissing value\nSame\tmissing value")
+        XCTAssertEqual(Set(rows.map(\.id)).count, 6)
+        XCTAssertEqual(rows.map(\.isAppMissing), [true, true, true, false, true, true])
+        XCTAssertEqual(rows[0].displayName, "Shot.tool")
+        XCTAssertFalse(rows[0].runAtLoad, "an item without an app starts nothing")
+        XCTAssertEqual(StartupViewModel.actionable(rows).map(\.label), ["Shot.tool", "Editor", "Twin"])
+        XCTAssertEqual(StartupViewModel.actionable(rows).last?.program, "/Applications/Twin.app")
+
+        let removed = await StartupManager.removeLoginItem(rows[0]) { script, arguments, _ in
+            XCTAssertEqual(script, StartupManager.removeMissingLoginItemScript)
+            XCTAssertEqual(arguments, ["Shot.tool"])
+            return .init(status: 0, stdout: "true", stderr: "", timedOut: false)
+        }
+        XCTAssertTrue(removed)
+        let refused = await StartupManager.removeLoginItem(rows[2]) { _, _, _ in
+            XCTFail("A name shared by two login items must never reach System Events")
             return .init(status: 0, stdout: "true", stderr: "", timedOut: false)
         }
         XCTAssertFalse(refused)
+    }
+
+    // MARK: - What starts at login
+
+    func testKeepAliveCountsAsLoginStartAndPlistsWithoutAProgramAreSkipped() async throws {
+        func parsed(_ extra: [String: Any], program: Bool = true) async throws -> StartupItem? {
+            var plist: [String: Any] = ["Label": "com.cacfixture.job"]
+            if program { plist["Program"] = "/usr/bin/true" }
+            let url = root.appendingPathComponent("com.cacfixture.job.plist")
+            try PropertyListSerialization.data(fromPropertyList: plist.merging(extra) { $1 }, format: .xml, options: 0)
+                .write(to: url)
+            return await StartupManager.shared.parse(url: url, scope: .userAgent)
+        }
+        let cases: [([String: Any], Bool)] = [
+            ([:], false), (["RunAtLoad": true], true), (["RunAtLoad": false, "KeepAlive": true], true),
+            (["KeepAlive": false], false), (["KeepAlive": ["SuccessfulExit": false]], true),
+            (["KeepAlive": ["SuccessfulExit": false, "AfterInitialDemand": true]], false),
+            (["KeepAlive": ["PathState": ["/x": true]]], false)
+        ]
+        for (extra, expected) in cases {
+            let item = try await parsed(extra)
+            XCTAssertEqual(item?.runAtLoad, expected, "\(extra)")
+        }
+        let empty = try await parsed(["Disabled": true], program: false)
+        XCTAssertNil(empty)
+        let bundled = try await parsed(["BundleProgram": "Contents/MacOS/x"], program: false)
+        XCTAssertNotNil(bundled)
     }
 
     @MainActor

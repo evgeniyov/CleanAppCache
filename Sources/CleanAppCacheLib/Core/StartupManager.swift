@@ -11,7 +11,8 @@ public struct StartupItem: Identifiable, Sendable {
     }
 
     /// Stable ID based on the plist path so items can be replaced in-place.
-    public var id: String { plistURL.path }
+    /// A login item without a path has only its name to go by.
+    public var id: String { loginItemKey ?? plistURL.path }
     public let label: String          // launchd label or file name
     public let program: String        // executable path / first program argument
     public let plistURL: URL
@@ -21,6 +22,13 @@ public struct StartupItem: Identifiable, Sendable {
     /// which is launchd's override database when it has an entry for the label
     /// and the plist's `Disabled` key otherwise. See `StartupManager.overrides`.
     public let isEnabled: Bool
+    var loginItemKey: String? = nil
+    /// Another login item has the same name and this one has no path, so
+    /// nothing tells System Events which of them to remove.
+    var isAmbiguous = false
+
+    /// macOS cannot find the app behind this login item.
+    public var isAppMissing: Bool { scope == .loginItem && program.isEmpty }
 
     /// Only a daemon needs an administrator to turn off: it runs in the
     /// system domain. A global agent runs in each user's own GUI domain, and
@@ -30,6 +38,7 @@ public struct StartupItem: Identifiable, Sendable {
     /// A friendlier name: the owning .app's name if the program lives inside an
     /// app bundle, otherwise the last meaningful component of the label.
     public var displayName: String {
+        if isAppMissing { return label }
         if let range = program.range(of: ".app/") {
             let appPath = String(program[..<range.lowerBound]) + ".app"
             return (appPath as NSString).lastPathComponent
@@ -192,23 +201,33 @@ public actor StartupManager {
     }
 
     /// One `name<TAB>path` line per login item, as the script above prints them.
+    ///
+    /// System Events answers `missing value` for the path when it cannot find
+    /// the app, and the script prints that as text.
     static func parseLoginItems(_ text: String) -> [StartupItem] {
         var items: [StartupItem] = []
+        var nameCounts: [String: Int] = [:]
         for line in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
             let parts = line.components(separatedBy: "\t")
             guard parts.count <= 2, let name = parts.first else { continue }
-            let path = parts.count > 1 ? parts[1] : ""
+            let path = parts.count > 1 && parts[1].hasPrefix("/") ? parts[1] : ""
             let trimmedName = name.trimmingCharacters(in: .whitespaces)
             if trimmedName.isEmpty && path.isEmpty { continue }
             let appURL = URL(fileURLWithPath: path.isEmpty ? "/" : path)
             let label = trimmedName.isEmpty ? appURL.lastPathComponent : trimmedName
+            let count = nameCounts[label, default: 0] + 1
+            nameCounts[label] = count
             items.append(StartupItem(
                 label: label,
                 program: path,
                 plistURL: appURL,          // used for reveal + a stable id
                 scope: .loginItem,
-                runAtLoad: true,
-                isEnabled: true))
+                runAtLoad: !path.isEmpty,
+                isEnabled: true,
+                loginItemKey: path.isEmpty ? "login-item:\(label)#\(count)" : nil))
+        }
+        for index in items.indices where items[index].isAppMissing {
+            items[index].isAmbiguous = nameCounts[items[index].label] != 1
         }
         return items
     }
@@ -235,6 +254,30 @@ public actor StartupManager {
         end run
         """
 
+    // The name is the only handle on an item without a path. The list is read
+    // again here: an item that got its path back, or a second one with the same
+    // name, means the row no longer identifies what to remove.
+    static let removeMissingLoginItemScript = """
+        on run argv
+            set selectedNameID to id of (item 1 of argv)
+            tell application "System Events"
+                set currentNames to name of every login item
+                set matchedIndex to 0
+                repeat with i from 1 to (count of currentNames)
+                    if (id of ((item i of currentNames) as text)) is selectedNameID then
+                        if matchedIndex is not 0 then return false
+                        set matchedIndex to i as integer
+                    end if
+                end repeat
+                if matchedIndex is 0 then return false
+                if (path of login item matchedIndex) is not missing value then return false
+                if (id of ((name of login item matchedIndex) as text)) is not selectedNameID then return false
+                delete login item matchedIndex
+                return true
+            end tell
+        end run
+        """
+
     public func removeLoginItem(_ item: StartupItem) async -> Bool {
         await Self.removeLoginItem(item) { AppleScriptRunner.run($0, arguments: $1, timeout: $2) }
     }
@@ -242,9 +285,11 @@ public actor StartupManager {
     nonisolated static func removeLoginItem(
         _ item: StartupItem, run: @escaping @Sendable (String, [String], TimeInterval) -> AppleScriptRunner.Output
     ) async -> Bool {
-        guard item.scope == .loginItem, item.program.hasPrefix("/"), item.program != "/" else { return false }
+        guard item.scope == .loginItem, item.program != "/", !item.isAmbiguous,
+              item.isAppMissing ? !item.label.isEmpty : item.program.hasPrefix("/") else { return false }
         let output = await Task.detached(priority: .userInitiated) {
-            run(removeLoginItemScript, [item.program], AppleScriptRunner.interactiveTimeout)
+            run(item.isAppMissing ? removeMissingLoginItemScript : removeLoginItemScript,
+                [item.isAppMissing ? item.label : item.program], AppleScriptRunner.interactiveTimeout)
         }.value
         return output.succeeded && output.stdout == "true"
     }
@@ -353,7 +398,10 @@ public actor StartupManager {
         if program.isEmpty,
            let args = plist["ProgramArguments"] as? [String],
            let first = args.first { program = first }
-        let runAtLoad = (plist["RunAtLoad"] as? Bool) ?? false
+        // Updaters leave plists without a program behind (Google Keystone keeps
+        // empty ones). launchd has nothing to start from them.
+        guard !program.isEmpty || plist["BundleProgram"] != nil else { return nil }
+        let runAtLoad = (plist["RunAtLoad"] as? Bool) == true || Self.keepAliveStartsAtLoad(plist["KeepAlive"])
 
         // The plist's `Disabled` key is only the *initial* value. Once a label
         // appears in launchd's override database — which is what `launchctl
@@ -371,6 +419,16 @@ public actor StartupManager {
             program: program.isEmpty ? url.path : program,
             plistURL: url, scope: scope,
             runAtLoad: runAtLoad, isEnabled: isEnabled)
+    }
+
+    /// `KeepAlive` starts a job as soon as it loads, even with `RunAtLoad`
+    /// off: always when it is true, and with a `SuccessfulExit` condition because
+    /// launchd needs a first run to have an exit status. `AfterInitialDemand`
+    /// holds that back until something else starts the job.
+    private static func keepAliveStartsAtLoad(_ value: Any?) -> Bool {
+        if let always = value as? Bool { return always }
+        guard let conditions = value as? [String: Any] else { return false }
+        return conditions["SuccessfulExit"] != nil && (conditions["AfterInitialDemand"] as? Bool) != true
     }
 
     // MARK: launchd override database
