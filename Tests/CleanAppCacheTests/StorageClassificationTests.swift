@@ -231,7 +231,9 @@ final class StorageClassificationTests: XCTestCase {
                                          categories: flagged.categories,
                                          unreadablePaths: ["/home/Archive/Private", "/home/Library/Containers"])
         XCTAssertTrue(StorageSnapshotComparison(from: deniedBefore, to: deniedSame).changes.contains { !$0.uncertain })
-        XCTAssertTrue(StorageSnapshotComparison(from: deniedBefore, to: deniedMore).changes.allSatisfy(\.uncertain))
+        let accessChange = StorageSnapshotComparison(from: deniedBefore, to: deniedMore).changes
+        XCTAssertFalse(accessChange.isEmpty)
+        XCTAssertTrue(accessChange.allSatisfy { !$0.uncertain && $0.approximate && $0.amountKnown })
         let partialLegacy = StorageSnapshot(date: date, usedBytes: used, categories: [
             .init(key: StorageCategory.yourFolders.rawValue, bytes: 100_000_000, partial: true, members: [
                 .init(id: "/zone", name: "Zone", bytes: 100_000_000, partial: false)])],

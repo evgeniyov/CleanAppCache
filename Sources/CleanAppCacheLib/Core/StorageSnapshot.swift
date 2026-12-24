@@ -193,7 +193,14 @@ struct StorageSnapshotComparison {
         let category: String
         let member: StorageSnapshot.Member?
         let presence: Presence
+        /// The row itself was not measured completely.
         let uncertain: Bool
+        /// `delta` may include bytes that did not change on disk, so it is
+        /// never shown as an exact figure. Always true for an uncertain row.
+        let approximate: Bool
+        /// False when one side has no measurement at all: the difference would
+        /// then be the whole size of the item, not a change in it.
+        let amountKnown: Bool
         let currentPartial: Bool
         let delta: Int64
         let currentBytes: UInt64
@@ -225,27 +232,47 @@ struct StorageSnapshotComparison {
         let before = Dictionary(from.categories.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let after = Dictionary(to.categories.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         // A folder that could not be listed moves its contents into a fallback
-        // row, so either side's row layout is unreliable and no difference
-        // between the two can be stated exactly.
-        let incomplete = from.enumerationFailed == true || to.enumerationFailed == true
+        // row, so either side's row layout is unreliable and every row is uncertain.
+        let layoutUnreliable = from.enumerationFailed == true || to.enumerationFailed == true
             || from.knownUnreadable == nil || to.knownUnreadable == nil
-            || from.knownUnreadable != to.knownUnreadable
+        // A path that became readable or unreadable makes only the rows that
+        // contain it uncertain. The others stay ranked but approximate, because
+        // du can move a hard link's allocation to them.
+        let accessChanged = (from.knownUnreadable ?? []).symmetricDifference(to.knownUnreadable ?? [])
+        func containsAccessChange(_ id: String) -> Bool {
+            accessChanged.contains { $0 == id || $0.hasPrefix(id + "/") }
+        }
         var rows: [Change] = []
         for category in Set(before.keys).union(after.keys) {
             let old = before[category]
             let new = after[category]
+            // Service volumes are measured by diskutil, so unreadable folders do not affect them.
+            let isVolumeGroup = category == StorageCategory.serviceVolumes.rawValue
+            let incomplete = layoutUnreliable && !isVolumeGroup
+            let approximate = !accessChanged.isEmpty && !isVolumeGroup
             let oldPartial = (old?.partial ?? false) || incomplete
             let newPartial = (new?.partial ?? false) || incomplete
-            if old != nil, new != nil,
-               let change = Self.change(category: category, member: nil, before: old?.bytes, after: new?.bytes,
-                                        beforePartial: oldPartial, afterPartial: newPartial) {
-                rows.append(change)
-            }
-            // A role in a saved partial group can have its own allocation and still be incomplete.
-            let isVolumeGroup = category == StorageCategory.serviceVolumes.rawValue
             let oldMembers = Dictionary((old?.members ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let newMembers = Dictionary((new?.members ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for id in Set(oldMembers.keys).union(newMembers.keys) {
+            let memberIDs = Set(oldMembers.keys).union(newMembers.keys)
+            if let old, let new {
+                let affected = memberIDs.contains(where: containsAccessChange)
+                // A fallback row carries its folder's whole contents into one
+                // category, so category totals then differ by layout, not data.
+                let fellBack = !isVolumeGroup && (from.enumerationFailed == true || to.enumerationFailed == true)
+                let lostMember = fellBack || memberIDs.contains { id in
+                    guard let left = oldMembers[id], let right = newMembers[id] else { return false }
+                    return Self.lostMeasurement(before: left.bytes, after: right.bytes,
+                                                beforePartial: left.partial, afterPartial: right.partial)
+                }
+                if let change = Self.change(category: category, member: nil, before: old.bytes, after: new.bytes,
+                                            beforePartial: oldPartial, afterPartial: newPartial,
+                                            affected: affected, approximate: approximate, lostMember: lostMember) {
+                    rows.append(change)
+                }
+            }
+            // A role in a saved partial group can have its own allocation and still be incomplete.
+            for id in memberIDs {
                 let left = oldMembers[id]
                 let right = newMembers[id]
                 if right == nil {
@@ -259,14 +286,16 @@ struct StorageSnapshotComparison {
                 if let change = Self.change(category: category, member: right ?? left,
                                             before: left?.bytes, after: right?.bytes,
                                             beforePartial: (left?.partial ?? oldPartial) || incomplete || (isVolumeGroup && oldPartial),
-                                            afterPartial: (right?.partial ?? newPartial) || incomplete || (isVolumeGroup && newPartial)) {
+                                            afterPartial: (right?.partial ?? newPartial) || incomplete || (isVolumeGroup && newPartial),
+                                            affected: containsAccessChange(id), approximate: approximate) {
                     rows.append(change)
                 }
             }
         }
         changes = rows.sorted {
             if $0.uncertain != $1.uncertain { return !$0.uncertain }
-            if !$0.uncertain && $0.delta.magnitude != $1.delta.magnitude {
+            if $0.amountKnown != $1.amountKnown { return $0.amountKnown }
+            if $0.amountKnown && $0.delta.magnitude != $1.delta.magnitude {
                 return $0.delta.magnitude > $1.delta.magnitude
             }
             return $0.id.lexicographicallyPrecedes($1.id)
@@ -274,7 +303,8 @@ struct StorageSnapshotComparison {
     }
 
     private static func change(category: String, member: StorageSnapshot.Member?,
-                               before: UInt64?, after: UInt64?, beforePartial: Bool, afterPartial: Bool) -> Change? {
+                               before: UInt64?, after: UInt64?, beforePartial: Bool, afterPartial: Bool,
+                               affected: Bool, approximate: Bool, lostMember: Bool = false) -> Change? {
         let delta = difference(before ?? 0, after ?? 0)
         let presence: Change.Presence
         if before == nil && !beforePartial {
@@ -284,11 +314,21 @@ struct StorageSnapshotComparison {
         } else {
             presence = .changed
         }
-        let uncertain = beforePartial || afterPartial
+        let uncertain = beforePartial || afterPartial || affected
         let threshold = max(100_000_000, (before ?? 0) / 100)
         guard uncertain || presence != .changed || delta.magnitude >= threshold else { return nil }
         return Change(category: category, member: member, presence: presence, uncertain: uncertain,
+                      approximate: uncertain || approximate,
+                      amountKnown: !lostMember && !lostMeasurement(before: before ?? 0, after: after ?? 0,
+                                                                   beforePartial: before != nil && beforePartial,
+                                                                   afterPartial: after != nil && afterPartial),
                       currentPartial: afterPartial, delta: delta, currentBytes: after ?? 0)
+    }
+
+    /// A snapshot stores zero bytes for an item that du never reported.
+    private static func lostMeasurement(before: UInt64, after: UInt64,
+                                        beforePartial: Bool, afterPartial: Bool) -> Bool {
+        (beforePartial && before == 0 && after > 0) || (afterPartial && after == 0 && before > 0)
     }
 
     private static func difference(_ before: UInt64, _ after: UInt64) -> Int64 {

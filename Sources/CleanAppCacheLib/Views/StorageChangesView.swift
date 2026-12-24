@@ -214,7 +214,8 @@ struct StorageChangesView: View {
     }
 
     private func deltaLabel(_ change: StorageSnapshotComparison.Change) -> String {
-        let value = change.uncertain ? loc.s("storage.changes.uncertain") : signed(change.delta)
+        let value = !change.amountKnown ? loc.s("storage.changes.uncertain")
+            : (change.approximate ? "≈ " : "") + signed(change.delta)
         switch change.presence {
         case .added: return loc.f("storage.changes.newFmt", value)
         case .removed: return loc.f("storage.changes.removedFmt", value)

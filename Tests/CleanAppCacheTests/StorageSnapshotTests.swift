@@ -115,6 +115,37 @@ final class StorageSnapshotTests: XCTestCase {
         XCTAssertEqual(uncertain.last?.currentPartial, false)
     }
 
+    func testAccessChangeMakesOnlyItsOwnRowUncertainAndNoFolderAmountExact() throws {
+        let folders = StorageCategory.yourFolders.rawValue, system = StorageCategory.systemData.rawValue
+        let volumes = StorageCategory.serviceVolumes.rawValue
+        func snapshot(_ date: Date, size: UInt64, unread: UInt64, unreadable: [String]) -> StorageSnapshot {
+            StorageSnapshot(date: date, usedBytes: 0, categories: [
+                .init(key: folders, bytes: size * 2, partial: !unreadable.isEmpty, members: [
+                    .init(id: "/a", name: "a", bytes: size, partial: !unreadable.isEmpty),
+                    .init(id: "/ab", name: "ab", bytes: size, partial: false)]),
+                .init(key: system, bytes: size + unread, partial: unread == 0, members: [
+                    .init(id: "/unread", name: "unread", bytes: unread, partial: unread == 0)]),
+                .init(key: volumes, bytes: size, partial: false, members: [
+                    .init(id: "VM", name: "VM", bytes: size, partial: false)])
+            ], unreadablePaths: unreadable)
+        }
+        let result = StorageSnapshotComparison(
+            from: snapshot(daysAgo(1), size: 9_000_000_000, unread: 5_000_000_000, unreadable: []),
+            to: snapshot(today, size: 1_000_000_000, unread: 0, unreadable: ["/a/private"]))
+        func row(_ id: String) throws -> StorageSnapshotComparison.Change {
+            try XCTUnwrap(result.changes.first { $0.member?.id == id })
+        }
+        let affected = try row("/a"), sibling = try row("/ab"), volume = try row("VM"), unread = try row("/unread")
+        XCTAssertTrue(affected.uncertain && affected.approximate && affected.amountKnown)
+        XCTAssertEqual(affected.delta, -8_000_000_000)
+        XCTAssertFalse(sibling.uncertain)
+        XCTAssertTrue(sibling.approximate)
+        XCTAssertFalse(volume.uncertain || volume.approximate)
+        // Zero bytes on a partial side means "not measured", not "shrank to nothing".
+        XCTAssertFalse(unread.amountKnown)
+        XCTAssertEqual(result.changes.first { $0.category == system && $0.member == nil }?.amountKnown, false)
+    }
+
     func testPeriodUsesNearestEarlierSnapshotAndReportsShortHistory() {
         let history = [0, 3, 8, 20].map { StorageSnapshot(date: daysAgo($0), usedBytes: 0, categories: []) }
         XCTAssertNil(StorageSnapshotPeriod.week.select(Array(history.prefix(1)), calendar: calendar))
