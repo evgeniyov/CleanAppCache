@@ -239,4 +239,31 @@ final class LeftoverRevalidationTests: XCTestCase {
         try age(folder.appendingPathComponent("inner/data"), days: 0)
         XCTAssertFalse(allowed())
     }
+
+    func testAnAppOnlySpotlightKnowsHidesItsFolder() throws {
+        _ = try plainFolder("Moonbase")
+        let group = try XCTUnwrap(unowned().first)
+        // The folder matches the app's CFBundleName, not its file name.
+        func inventory(appIn folder: String) throws -> AppManager.InstalledInventory {
+            let bundle = root.appendingPathComponent(folder).appendingPathComponent("Launcher.app")
+            try writeTestApplication(bundle, id: "com.cacfixture.launcher", name: "Moonbase")
+            return empty.adding(names: SpotlightApps.names(of: [bundle]))
+        }
+        func removable(_ inventory: AppManager.InstalledInventory) -> Bool {
+            LeftoversManager.removalValidator(for: [group], inventory: inventory, installationIsCurrent: { true },
+                applicationExists: { _ in false }, unownedMinimumBytes: 10_000)(group.files[0].url)
+        }
+
+        let documents = try inventory(appIn: "Documents")
+        XCTAssertTrue(unowned(documents).isEmpty)
+        XCTAssertFalse(removable(documents))
+
+        let trash = try inventory(appIn: ".Trash")
+        XCTAssertEqual(unowned(trash).map(\.id), ["Moonbase"])
+        XCTAssertTrue(removable(trash))
+
+        let unavailable = empty.adding(names: SpotlightApps.names(of: []))
+        XCTAssertEqual(unowned(unavailable).map(\.id), ["Moonbase"])
+        XCTAssertTrue(removable(unavailable))
+    }
 }

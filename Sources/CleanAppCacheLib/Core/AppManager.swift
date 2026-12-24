@@ -287,6 +287,10 @@ public actor AppManager {
         public let names: Set<String>
         /// Vendor tokens of those ids (`microsoft`, `blackmagic-design`).
         public let vendors: Set<String>
+
+        func adding(names more: Set<String>) -> Self {
+            Self(bundleIDs: bundleIDs, names: names.union(more), vendors: vendors)
+        }
     }
 
     public func installedInventory() async -> InstalledInventory {
@@ -455,7 +459,7 @@ public actor AppManager {
         return owners
     }
 
-    private nonisolated static func bundleNames(at url: URL, info: NSDictionary?,
+    nonisolated static func bundleNames(at url: URL, info: NSDictionary?,
                                                  includingExecutable: Bool) -> Set<String> {
         let names = [url.deletingPathExtension().lastPathComponent,
                      info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String,

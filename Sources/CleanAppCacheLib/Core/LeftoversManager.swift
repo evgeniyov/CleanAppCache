@@ -86,7 +86,8 @@ public actor LeftoversManager {
         // What is installed — app ids, the ids of bundles inside them, app
         // names and vendors — so nothing belonging to an installed app is
         // offered as a leftover. No sizing, no associated-file lookup.
-        let inventory = await appManager.installedInventory()
+        // Spotlight adds the apps kept outside the application folders.
+        let inventory = await appManager.installedInventory().adding(names: SpotlightApps.names())
 
         let fm = FileManager.default
         var byBundle: [String: [LeftoverFile]] = [:]
@@ -222,7 +223,10 @@ public actor LeftoversManager {
 
     /// A stale result cannot authorize removing a replacement or a reinstalled app's data.
     func removalValidator(for groups: [LeftoverGroup]) async -> @Sendable (URL) -> Bool {
-        let (inventory, installationIsCurrent) = await OrphanScanner.removalInventory()
+        var (inventory, installationIsCurrent) = await OrphanScanner.removalInventory()
+        if groups.contains(where: \.ownerUnknown) {
+            inventory = inventory.adding(names: await SpotlightApps.names())
+        }
         return Self.removalValidator(for: groups, inventory: inventory, installationIsCurrent: installationIsCurrent)
     }
 
