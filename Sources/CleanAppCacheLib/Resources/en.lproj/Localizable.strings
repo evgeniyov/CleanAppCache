@@ -1285,7 +1285,7 @@
 "dev.item.colima.detail" = "Your containers and volumes; not cleaned here. “docker system prune” clears unused data, “colima delete” removes the machine";
 /* storage */
 "large.excluded.folder" = "Not searched: iCloud Drive and other cloud folders, the Trash and backups.";
-"large.excluded.disk" = "Not searched: system folders, iCloud Drive and other cloud folders, the Trash and backups.";
+"large.excluded.disk" = "Not searched: system folders, Homebrew, iCloud Drive and other cloud folders, the Trash and backups.";
 "large.excluded.cloudTip" = "To free space taken by a cloud file, right-click it in Finder and choose Remove Download.";
 "large.excluded.refusedFmt" = "Not listed: %@ in protected places, such as mail, photo libraries or Git data.";
 "large.vmDisk" = "Virtual machine disk";

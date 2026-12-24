@@ -162,7 +162,7 @@ These instructions apply to coding agents in this repository. Human contributors
   Leftovers also skips names of installed apps and marks an ID whose vendor
   still has an app installed as `uncertain` (never selected in bulk). Plain-name
   Application Support folders of at least 50 MB, unchanged for 90 days and claimed
-  by nothing installed, are listed as `ownerUnknown`: always uncertain, never
+  by no app in the application folders or running, are listed as `ownerUnknown`: always uncertain, never
   selected in bulk, Trash only. `removalValidator` rechecks the same conditions. Orphans
   revalidate the selected identity and missing-owner/binary reason before removal.
   The scan and removal apply the same ownership checks.

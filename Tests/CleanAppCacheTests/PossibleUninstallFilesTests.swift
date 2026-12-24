@@ -172,7 +172,8 @@ final class PossibleUninstallFilesTests: XCTestCase {
         let index = try JSONSerialization.data(withJSONObject: [
             "files": ["package.json": ["size": declaredSize ?? package.utf8.count, "offset": offset] as [String: Any]]])
         var data = Data()
-        for value in [4, headerSize ?? UInt32(index.count + 8), UInt32(index.count + 4), UInt32(index.count)] {
+        let fields: [UInt32] = [4, headerSize ?? UInt32(index.count + 8), UInt32(index.count + 4), UInt32(index.count)]
+        for value in fields {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
         return data + index + Data(package.utf8)
