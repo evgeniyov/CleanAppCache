@@ -7,6 +7,8 @@ protocol DevCleanable: Sendable {
     var url: URL { get }
     var size: UInt64 { get }
     var removalIdentity: RemovalIdentity? { get }
+    /// What `PathGuard` may let through for this row alone.
+    var allowance: Set<PathGuard.Allowance> { get }
 }
 
 public struct DevJunkItem: Identifiable, Sendable, Equatable, DevCleanable {
@@ -33,6 +35,8 @@ public struct DevJunkItem: Identifiable, Sendable, Equatable, DevCleanable {
         self.safe = safe
         removalIdentity = RemovalIdentity(at: url)
     }
+
+    var allowance: Set<PathGuard.Allowance> { definitionID == "derivedData" ? [.packageCheckouts] : [] }
 
     public var titleKey: String { Self.titleKey(definitionID) }
     public var detailKey: String { "dev.item.\(definitionID).detail" }
@@ -80,6 +84,8 @@ public struct ProjectArtifact: Identifiable, Sendable, DevCleanable {
         self.projectModified = projectModified
         removalIdentity = RemovalIdentity(at: url)
     }
+
+    var allowance: Set<PathGuard.Allowance> { kind == .swiftpm ? [.packageCheckouts] : [] }
 
     public var kindKey: String { "dev.kind.\(kind.rawValue)" }
     public var formattedSize: String {
@@ -475,7 +481,8 @@ public actor DevCleanManager {
             item.removalIdentity.map { (item.url, $0) }
         })
         var validationObstacles: [URL: RemovalObstacle] = [:]
-        let result = DeletionService.delete(targets.map(\.url), validation: { url in
+        let allowances = Dictionary(targets.map { ($0.url, $0.allowance) }, uniquingKeysWith: { $0.intersection($1) })
+        let result = DeletionService.delete(targets.map(\.url), allowing: { allowances[$0] ?? [] }, validation: { url in
             guard identities[url]?.matches(url) == true, isEligible(url) else {
                 validationObstacles[url] = .changedSinceScan
                 return false

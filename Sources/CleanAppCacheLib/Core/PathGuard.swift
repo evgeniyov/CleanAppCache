@@ -56,6 +56,7 @@ public enum PathGuard {
         case volumeMetadata
         case unverifiedContents
         case managedCache
+        case modifiedCheckout
 
         public var description: String {
             switch self {
@@ -76,6 +77,7 @@ public enum PathGuard {
             case .volumeMetadata:          return "volume metadata"
             case .unverifiedContents:      return "directory contents could not be verified"
             case .managedCache:            return "cache requires its owning tool cleanup"
+            case .modifiedCheckout:        return "package checkout with local changes"
             }
         }
     }
@@ -99,6 +101,11 @@ public enum PathGuard {
         /// it; the Startup and Orphans screens grant this for entries they have
         /// identified one by one.
         case launchdJob
+        /// Git metadata of the package clones inside a SwiftPM `.build` or an
+        /// Xcode DerivedData folder (`PackageCheckouts`), unless a clone has
+        /// local changes. Only the build-folder rows of Developer and System
+        /// Junk grant this. It affects `rejectTree`, never `reject`.
+        case packageCheckouts
     }
 
     /// `nil` when the URL is safe to delete, otherwise the reason it was refused.
@@ -244,14 +251,16 @@ public enum PathGuard {
         guard let physicalPath = physicalTreePath(url) else { return .unverifiedContents }
         let physical = URL(fileURLWithPath: physicalPath, isDirectory: true)
         if let reason = rejectResolvedPath(physical.path, allowing: allowing) { return reason }
+        let checkouts = allowing.contains(.packageCheckouts) ? PackageCheckouts(root: physical) : nil
         var rootRejection: Rejection?
         let descriptor = openTreeRoot(physical, rejection: &rootRejection,
-                                      allowingManagedCacheRoot: allowingUvCacheRoot)
+                                      allowingManagedCacheRoot: allowingUvCacheRoot
+                                          || checkouts?.isTaggedBuildFolder == true)
         guard descriptor >= 0 else { return rootRejection ?? .unverifiedContents }
         defer { close(descriptor) }
         var count = 0
         if let reason = inspectTreeDirectory(descriptor, at: physical, expected: info,
-                                             allowing: allowing, limit: limit, count: &count,
+                                             allowing: allowing, checkouts: checkouts, limit: limit, count: &count,
                                              depth: 0, beforeInspect: beforeInspect,
                                              allowingUvCacheRoot: allowingUvCacheRoot, isCancelled: isCancelled) {
             return reason
@@ -326,7 +335,8 @@ public enum PathGuard {
     /// checked before and after traversal so replacements and observed changes
     /// fail closed. This is a preflight, not an atomic lock spanning deletion.
     private static func inspectTreeDirectory(_ descriptor: Int32, at url: URL, expected: stat,
-                                             allowing: Set<Allowance>, limit: Int, count: inout Int,
+                                             allowing: Set<Allowance>, checkouts: PackageCheckouts?,
+                                             limit: Int, count: inout Int,
                                              depth: Int, beforeInspect: (URL) -> Void,
                                              allowingUvCacheRoot: Bool, isCancelled: () -> Bool) -> Rejection? {
         // Bound both stack and open-descriptor use even for adversarial trees.
@@ -338,7 +348,8 @@ public enum PathGuard {
         let managedReason = managedCacheRejection(descriptor)
         if allowingUvCacheRoot && depth == 0 {
             guard managedReason == .managedCache else { return managedReason ?? .unverifiedContents }
-        } else if let reason = managedReason { return reason }
+        } else if let reason = managedReason,
+                  !(reason == .managedCache && depth == 0 && checkouts?.isTaggedBuildFolder == true) { return reason }
         let duplicate = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
         guard duplicate >= 0 else { return .unverifiedContents }
         guard let directory = fdopendir(duplicate) else {
@@ -368,15 +379,18 @@ public enum PathGuard {
             }
             let child = url.appendingPathComponent(name, isDirectory: childInfo.st_mode & S_IFMT == S_IFDIR)
             beforeInspect(child)
+            let isDirectory = childInfo.st_mode & S_IFMT == S_IFDIR
+            let clone = child.path.contains("/.git") ? checkouts?.metadata(at: child, isDirectory: isDirectory) : nil
+            if clone == .root, PackageCheckouts.hasLocalChanges(in: url) { return .modifiedCheckout }
             // Git metadata belongs to uv only inside its verified cache. Keep
             // walking it so a protected package beneath .git cannot be hidden.
             if let reason = rejectResolvedPath(child.path, allowing: allowing,
-                                               allowingVersionControl: allowingUvCacheRoot) { return reason }
-            if childInfo.st_mode & S_IFMT == S_IFDIR {
+                                               allowingVersionControl: allowingUvCacheRoot || clone != nil) { return reason }
+            if isDirectory {
                 let childDescriptor = openat(descriptor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard childDescriptor >= 0 else { return .unverifiedContents }
                 let reason = inspectTreeDirectory(childDescriptor, at: child, expected: childInfo,
-                                                   allowing: allowing, limit: limit, count: &count,
+                                                   allowing: allowing, checkouts: checkouts, limit: limit, count: &count,
                                                    depth: depth + 1, beforeInspect: beforeInspect,
                                                    allowingUvCacheRoot: allowingUvCacheRoot, isCancelled: isCancelled)
                 close(childDescriptor)

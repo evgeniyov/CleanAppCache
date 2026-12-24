@@ -150,7 +150,8 @@ enum AppActivityGuard {
         if relative.hasPrefix(".orbstack/") { return ["OrbStack", "orb", "orbstack"] }
         switch url.lastPathComponent {
         case "node_modules": return ["node", "npm", "yarn", "pnpm"]
-        case ".build": return ["swift", "swiftc", "swift-frontend", "clang", "Xcode"]
+        case ".build": return ["swift", "swiftc", "swift-build", "swift-test", "swift-run", "swift-package",
+                                 "swift-frontend", "clang", "Xcode"]
         case "target": return ["cargo", "rustc"]
         default: return []
         }

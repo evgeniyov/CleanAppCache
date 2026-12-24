@@ -141,6 +141,7 @@ struct UvCacheCleaner: Sendable {
     static func containsCacheOrUnverified(_ url: URL, limit: Int = 200_000) -> Bool {
         func cacheRoot(_ root: URL) -> Bool {
             hasCacheTag(root) && FileSnapshot(at: root.appendingPathComponent(".lock"))?.isRegularFile == true
+                && !PackageCheckouts.isTaggedBuildFolder(root)
         }
         var ancestor = url.standardizedFileURL.resolvingSymlinksInPath()
         while true {

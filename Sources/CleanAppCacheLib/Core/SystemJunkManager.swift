@@ -218,8 +218,9 @@ public actor SystemJunkManager {
             }
             return Self.canMoveToTrash(url, category: entry.category) && entry.matches(url)
         }
-        let moved = mover.map { TrashService.trash(entry.urls, validation: validation, mover: $0) }
-            ?? TrashService.trash(entry.urls, validation: validation)
+        let allowing: Set<PathGuard.Allowance> = isDerivedData ? [.packageCheckouts] : []
+        let moved = mover.map { TrashService.trash(entry.urls, allowing: allowing, validation: validation, mover: $0) }
+            ?? TrashService.trash(entry.urls, allowing: allowing, validation: validation)
         var result = Self.classifyChanges(moved, entries: [entry], activity: activity)
         result.blockers = activity.compactMapValues(\.process)
         return result

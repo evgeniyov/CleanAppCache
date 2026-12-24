@@ -142,6 +142,14 @@ public enum DeletionService {
     public static func delete(_ urls: [URL], knownSizes: [URL: UInt64] = [:],
                               validationObstacle: RemovalObstacle = .inUse,
                               validation: (URL) -> Bool = { _ in true }) -> Result {
+        delete(urls, allowing: { _ in [] }, validationObstacle: validationObstacle, validation: validation)
+    }
+
+    /// `allowing` is asked per URL, so one row's allowance never covers
+    /// another row of the same batch.
+    static func delete(_ urls: [URL], allowing: (URL) -> Set<PathGuard.Allowance>,
+                       validationObstacle: RemovalObstacle = .inUse,
+                       validation: (URL) -> Bool) -> Result {
         let fm = FileManager.default
         let verdict = PathGuard.filter(urls)
         let identities = RemovalIdentity.capture(verdict.allowed)
@@ -173,7 +181,7 @@ public enum DeletionService {
                 obstacles[url] = validationObstacle
                 continue
             }
-            if let reason = PathGuard.rejectTree(url) {
+            if let reason = PathGuard.rejectTree(url, allowing: allowing(url)) {
                 Log.error("PathGuard refused permanent delete of \(url.path): \(reason)")
                 blocked.append(url)
                 continue
@@ -191,9 +199,11 @@ public enum DeletionService {
                 // A read-only tree this account owns (the Go module cache,
                 // some package-manager downloads) refuses unlinking until its
                 // directories are writable again — which the owner may do.
-                if identity.matches(url), validation(url), identity.matches(url), PathGuard.rejectTree(url) == nil,
+                if identity.matches(url), validation(url), identity.matches(url),
+                   PathGuard.rejectTree(url, allowing: allowing(url)) == nil,
                    let repaired = restoreOwnerAccess(in: url, identity: identity) {
-                    if identity.matches(url), validation(url), PathGuard.rejectTree(url) == nil, identity.matches(url),
+                    if identity.matches(url), validation(url),
+                       PathGuard.rejectTree(url, allowing: allowing(url)) == nil, identity.matches(url),
                        (try? fm.removeItem(at: url)) != nil {
                         deleted.append(url)
                         freed += size
