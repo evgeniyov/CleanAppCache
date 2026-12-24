@@ -63,6 +63,8 @@ public struct SystemSnapshot: Sendable {
     /// longer than one tick, and a tick that repeats it repeats this value, so a
     /// consumer can skip re-deriving anything from an unchanged list.
     public var processListID: Int
+    /// What the census could not read; nil when it read everything.
+    public var unreadableProcesses: UnreadableProcesses? = nil
 
     public var uptimeSeconds: TimeInterval
 
@@ -199,6 +201,28 @@ public struct ProcessInfoItem: Identifiable, Sendable {
         self.cpuPercent = cpuPercent
         self.memBytes = memBytes
         self.startTime = startTime
+    }
+}
+
+/// Processes `proc_pid_rusage` refuses to describe because another user owns
+/// them (WindowServer, root daemons). Only their number and their joint CPU
+/// share are known.
+public struct UnreadableProcesses: Equatable, Sendable {
+    public let count: Int
+    /// The most they can have used; 100 = one core, like a process row. nil
+    /// until two censuses exist.
+    ///
+    /// It is what the whole machine used minus what the readable processes
+    /// account for, so it also holds the work of processes that exited between
+    /// two censuses. During a build those are several cores' worth.
+    public let maxCPUPercent: Double?
+
+    /// The two totals come from different counters, so a small negative
+    /// remainder is noise and reads as zero.
+    init?(count: Int, systemPercent: Double?, cores: Int, listedPercent: Double) {
+        guard count > 0 else { return nil }
+        self.count = count
+        maxCPUPercent = systemPercent.map { max(0, $0 * Double(cores) - listedPercent) }
     }
 }
 
@@ -433,6 +457,7 @@ public final class SystemMonitor: @unchecked Sendable {
             ssdEndurance: ssdEnduranceCached(),
             processes: procs.items,
             processListID: procs.id,
+            unreadableProcesses: procs.unreadable,
             uptimeSeconds: uptimeSinceBoot(),
             threadCount: SystemProbes.systemThreadCount(host: hostPort),
             loadAverage1m: SystemProbes.loadAverage1m(),
@@ -485,6 +510,10 @@ public final class SystemMonitor: @unchecked Sendable {
     private func computeOverallCPU(_ info: host_cpu_load_info) -> Double {
         defer { prevCPUTicks = info }
         guard let prev = prevCPUTicks else { return 0 }
+        return Self.busyPercent(from: prev, to: info)
+    }
+
+    private static func busyPercent(from prev: host_cpu_load_info, to info: host_cpu_load_info) -> Double {
         // cpu_ticks are cumulative UInt32 counters accruing at ~100 Hz × cores
         // since boot, so each wraps 2^32 after weeks of uptime. '&-' stays
         // exact across a wrap where checked '-' would trap and kill the app
@@ -1273,7 +1302,7 @@ public final class SystemMonitor: @unchecked Sendable {
     // The process list drives the bottom panel only and changes slowly, while
     // `sample()` runs every ~2 s for the live graphs. Cache the process census
     // so the per-process libproc calls do not run on every graph tick.
-    private var procCache: (procs: [ProcessInfoItem], id: Int, at: TimeInterval)?
+    private var procCache: (procs: [ProcessInfoItem], unreadable: UnreadableProcesses?, id: Int, at: TimeInterval)?
     private let procCacheTTL: TimeInterval = 5
     /// Counts fresh listings; becomes `SystemSnapshot.processListID`.
     private var procListCount = 0
@@ -1292,26 +1321,29 @@ public final class SystemMonitor: @unchecked Sendable {
     // inherit a previous process's CPU baseline.
     private var prevProcCPU: [Int32: (startTime: UInt64, ticks: UInt64)] = [:]
     private var prevProcAt: TimeInterval?
+    /// Host CPU counters at the previous census. The graph's own CPU figure
+    /// covers one tick, while process shares cover the time between censuses.
+    private var prevProcHostTicks: host_cpu_load_info?
 
-    private func listProcessesThrottled() -> (items: [ProcessInfoItem], id: Int) {
+    private func listProcessesThrottled() -> (items: [ProcessInfoItem], unreadable: UnreadableProcesses?, id: Int) {
         if let c = procCache, Self.monotonicNow() - c.at < procCacheTTL {
-            return (c.procs, c.id)
+            return (c.procs, c.unreadable, c.id)
         }
-        let procs = listProcesses()
+        let (procs, unreadable) = listProcesses()
         procListCount &+= 1
-        procCache = (procs, procListCount, Self.monotonicNow())
-        return (procs, procListCount)
+        procCache = (procs, unreadable, procListCount, Self.monotonicNow())
+        return (procs, unreadable, procListCount)
     }
 
-    private func listProcesses() -> [ProcessInfoItem] {
+    private func listProcesses() -> (items: [ProcessInfoItem], unreadable: UnreadableProcesses?) {
         // Enumerate all PIDs via libproc (no `ps` fork).
         let needed = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard needed > 0 else { return [] }
+        guard needed > 0 else { return ([], nil) }
         let capacity = Int(needed) / MemoryLayout<pid_t>.size + 16
         var pids = [pid_t](repeating: 0, count: capacity)
         let got = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids,
                                 Int32(capacity * MemoryLayout<pid_t>.size))
-        guard got > 0 else { return [] }
+        guard got > 0 else { return ([], nil) }
         let n = Int(got) / MemoryLayout<pid_t>.size
 
         let now = Self.uptimeNow()
@@ -1321,10 +1353,17 @@ public final class SystemMonitor: @unchecked Sendable {
         var items: [ProcessInfoItem] = []
         items.reserveCapacity(n)
         var nameBuf = [CChar](repeating: 0, count: 256)
+        var refused = 0
+        var newbornCPU = 0.0
 
         for idx in 0..<n {
             let pid = pids[idx]
-            guard pid > 0, let usage = Self.processUsage(pid) else { continue }
+            guard pid > 0 else { continue }
+            guard let usage = Self.processUsage(pid) else {
+                // Any other error means the process exited after it was listed.
+                if errno == EPERM { refused += 1 }
+                continue
+            }
 
             let cpuTicks = usage.ri_user_time &+ usage.ri_system_time
             let startTime = usage.ri_proc_start_abstime
@@ -1332,6 +1371,10 @@ public final class SystemMonitor: @unchecked Sendable {
             var cpu = 0.0
             if wall > 0, let prev = prevProcCPU[pid], prev.startTime == startTime, cpuTicks >= prev.ticks {
                 cpu = Double(cpuTicks - prev.ticks) * Self.rusageTickNanoseconds / (wall * 1_000_000_000) * 100
+            } else if wall > 0, startTime != 0 {
+                // Started since the last census: its row has no rate yet, but
+                // all its work belongs to this interval.
+                newbornCPU += Double(cpuTicks) * Self.rusageTickNanoseconds / (wall * 1_000_000_000) * 100
             }
             let nlen = proc_name(pid, &nameBuf, UInt32(nameBuf.count))
             let name = nlen > 0 ? String(cString: nameBuf) : "pid \(pid)"
@@ -1340,10 +1383,18 @@ public final class SystemMonitor: @unchecked Sendable {
                                          startTime: startTime == 0 ? nil : startTime))
         }
 
+        // `sample()` reads the host counters just before the census.
+        let system = prevProcHostTicks.flatMap { prev in
+            prevCPUTicks.map { Self.busyPercent(from: prev, to: $0) }
+        }
+        let unreadable = UnreadableProcesses(count: refused, systemPercent: system,
+                                             cores: ProcessInfo.processInfo.activeProcessorCount,
+                                             listedPercent: items.reduce(newbornCPU) { $0 + $1.cpuPercent })
         prevProcCPU = newPrev
         prevProcAt = now
+        prevProcHostTicks = prevCPUTicks
 
-        return items
+        return (items, unreadable)
     }
 
     private static func processUsage(_ pid: Int32) -> rusage_info_current? {

@@ -24,6 +24,26 @@ final class MonitorProcessTests: XCTestCase {
         XCTAssertEqual(ProcessGroup.ranked(groups, byMemory: false, query: "editor").map(\.name), ["Editor"])
     }
 
+    func testUnreadableShareIsTheRemainderOfTheSystemLoad() throws {
+        let hidden = try XCTUnwrap(UnreadableProcesses(count: 281, systemPercent: 25, cores: 10, listedPercent: 130))
+        XCTAssertEqual(hidden.count, 281)
+        XCTAssertEqual(try XCTUnwrap(hidden.maxCPUPercent), 120, accuracy: 0.001)
+
+        let noise = UnreadableProcesses(count: 1, systemPercent: 10, cores: 10, listedPercent: 104)
+        XCTAssertEqual(noise?.maxCPUPercent, 0)
+        let first = try XCTUnwrap(UnreadableProcesses(count: 1, systemPercent: nil, cores: 10, listedPercent: 0))
+        XCTAssertNil(first.maxCPUPercent, "One census has no interval to measure over")
+        XCTAssertNil(UnreadableProcesses(count: 0, systemPercent: 50, cores: 10, listedPercent: 0))
+    }
+
+    func testCensusCountsProcessesOfOtherUsers() throws {
+        try XCTSkipIf(geteuid() == 0, "root can read every process")
+        let snapshot = SystemMonitor().sample()
+        // launchd always runs and always belongs to root.
+        XCTAssertFalse(snapshot.processes.contains { $0.id == 1 })
+        XCTAssertGreaterThan(try XCTUnwrap(snapshot.unreadableProcesses).count, 0)
+    }
+
     func testQuitRefusesAStaleOrUnverifiedRowAndQuitsTheMatchingChild() async throws {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")

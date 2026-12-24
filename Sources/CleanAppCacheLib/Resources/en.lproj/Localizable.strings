@@ -1294,3 +1294,6 @@
 "sysdata.systemAssets.title" = "System Assets";
 "sysdata.systemAssets.desc" = "Files macOS downloads for its own features, such as Apple Intelligence models, voices and fonts. macOS adds and removes them itself.";
 "sysdata.note.logsPartlyCleaned" = "Partly cleared in Cleanup";
+/* system */
+"monitor.unreadableFmt" = "System and other users · processes: %@";
+"monitor.unreadable.help" = "macOS does not let the app read these processes one by one. Activity Monitor lists them by name. The CPU figure is an upper limit: it also includes processes that have already quit.";

@@ -14,6 +14,9 @@ struct ProcessTable: View {
     @EnvironmentObject private var loc: Localizer
 
     let groups: [ProcessGroup]
+    /// Shown as one row above the list, whatever the search says: a search for
+    /// WindowServer would otherwise suggest that it is not running.
+    let unreadable: UnreadableProcesses?
     @Binding var query: String
     @Binding var sortByMemory: Bool
     @Binding var expanded: Set<String>
@@ -71,6 +74,9 @@ struct ProcessTable: View {
 
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    if let unreadable {
+                        unreadableRow(unreadable, spec: spec)
+                    }
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, group in
                         groupRow(group, spec: spec, peak: peak).staggeredAppear(index: index)
                         if expanded.contains(group.id) {
@@ -107,12 +113,44 @@ struct ProcessTable: View {
     }
 
     private func countText(visible: Int) -> String {
-        query.isEmpty
+        query.isEmpty && visible == groups.count
             ? Fmt.count(visible)
             : loc.f("monitor.procFilteredFmt", Fmt.count(visible), Fmt.count(groups.count))
     }
 
     // MARK: Rows
+
+    /// No quit button: the row stands for many processes the user does not own.
+    /// Memory is a dash because the footprint is as unreadable as the rest, and
+    /// there is no share bar because the CPU figure is only an upper bound.
+    private func unreadableRow(_ hidden: UnreadableProcesses, spec: TableSpec) -> some View {
+        let name = loc.f("monitor.unreadableFmt", Fmt.count(hidden.count))
+        return TableRow(spec: spec, height: rowHeight, accessibility: name, action: {}) {
+            Color.clear.frame(width: 1, height: 1).column(spec, "arrow")
+
+            Text(name)
+                .font(Typo.body)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .column(spec, "name")
+
+            Color.clear.frame(width: 1, height: 1).column(spec, "share")
+
+            Text(hidden.maxCPUPercent.map { "≤ " + Fmt.percent($0, decimals: 0) } ?? Fmt.none)
+                .font(Typo.numeric(12, weight: .regular))
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .column(spec, "cpu")
+
+            Text(Fmt.none)
+                .font(Typo.numeric(12, weight: .regular))
+                .foregroundStyle(Palette.textSecondary)
+                .column(spec, "mem")
+
+            Color.clear.frame(width: 1, height: 1).column(spec, "kill")
+        }
+        .help(loc.s("monitor.unreadable.help"))
+    }
 
     /// `peak` is the largest row's magnitude — the bar is measured against
     /// that, not against the sum.

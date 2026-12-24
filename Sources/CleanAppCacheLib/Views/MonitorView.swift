@@ -152,6 +152,7 @@ public struct MonitorView: View {
             cards(snap)
             chartAndPanel(snap)
             ProcessTable(groups: viewModel.processGroups,
+                         unreadable: snap.unreadableProcesses,
                          query: $procQuery,
                          sortByMemory: $procSortByMemory,
                          expanded: $expanded,
