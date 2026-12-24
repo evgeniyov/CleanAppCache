@@ -58,6 +58,13 @@ final class PrivacyPathsTests: XCTestCase {
         XCTAssertTrue(history.contains("User Data/Profile 3/History"))
         XCTAssertFalse(history.contains { $0.hasPrefix("User Data/Snapshots") || $0.hasPrefix("User Data/Crashpad") })
 
+        for name in ["Top Sites", "Top Sites-journal", "Favicons", "Favicons-journal"] {
+            XCTAssertTrue(history.contains("User Data/Profile 1/\(name)"), name)
+        }
+        XCTAssertFalse(relative(paths.history + paths.siteData).contains {
+            $0.hasSuffix("/Sessions") || $0.contains("Service Worker") || $0.hasSuffix("/Bookmarks")
+        }, "open tabs, service workers and bookmarks must stay")
+
         let siteData = relative(paths.siteData)
         XCTAssertTrue(siteData.contains("User Data/Profile 1/IndexedDB/https_example.com_0.indexeddb.leveldb"))
         XCTAssertFalse(siteData.contains { $0.contains("chrome-extension_") },

@@ -43,7 +43,8 @@ public struct BrowserEntry: Identifiable, Sendable {
     public let id: String          // bundle ID
     public let name: String
     public let icon: String        // SF Symbol name
-    /// Where the user has been: visited URLs, downloads, last session.
+    /// Where the user has been: visited URLs, downloads, top sites, site icons
+    /// and Safari's last session. Chromium's open tabs (`Sessions`) stay.
     public let historyFiles: [URL]
     /// Databases that hold history next to data that must stay — Firefox's
     /// places.sqlite, one per profile, which also holds the bookmarks. The
@@ -131,7 +132,27 @@ public actor PrivacyManager {
                               // release — the row drew an empty image.
                               icon: "circle.dashed",
                               paths: Self.chromiumPaths(
-                                userData: support.appendingPathComponent("Arc/User Data")))
+                                userData: support.appendingPathComponent("Arc/User Data"))),
+            BrowserDefinition(id: "ru.yandex.desktop.yandex-browser",
+                              name: "Yandex Browser",
+                              icon: "globe",
+                              paths: Self.chromiumPaths(
+                                userData: support.appendingPathComponent("Yandex/YandexBrowser"))),
+            BrowserDefinition(id: "ai.perplexity.comet",
+                              name: "Comet",
+                              icon: "globe",
+                              paths: Self.chromiumPaths(
+                                userData: support.appendingPathComponent("Comet"))),
+            BrowserDefinition(id: "com.microsoft.edgemac",
+                              name: "Microsoft Edge",
+                              icon: "globe",
+                              paths: Self.chromiumPaths(
+                                userData: support.appendingPathComponent("Microsoft Edge"))),
+            BrowserDefinition(id: "com.vivaldi.Vivaldi",
+                              name: "Vivaldi",
+                              icon: "globe",
+                              paths: Self.chromiumPaths(
+                                userData: support.appendingPathComponent("Vivaldi")))
         ]
 
         return definitions.compactMap { def in
@@ -318,14 +339,15 @@ public actor PrivacyManager {
         "Library/Safari/Databases"
     ]
 
-    /// Chrome, Brave and Arc are the same browser with different user-data
+    /// Chrome, Brave, Arc, Yandex, Comet, Edge and Vivaldi are the same browser with different user-data
     /// folders, so they get the same list under each of their profiles.
     static func chromiumPaths(userData: URL) -> BrowserPaths {
         var paths = BrowserPaths()
         for profile in chromiumProfiles(in: userData) {
             paths.history += [
                 "History", "History-journal", "History-wal", "History-shm",
-                "Visited Links"
+                "Visited Links",
+                "Top Sites", "Top Sites-journal", "Favicons", "Favicons-journal"
             ].map { profile.appendingPathComponent($0) }
             paths.siteData += [
                 // Chrome 96 moved the cookie jar into `Network/`; Brave still

@@ -367,7 +367,7 @@
 "loginitems.status.translocated" = "Приложение запущено из образа диска — перенесите CleanAppCache в «Программы» и запустите заново";
 
 /* Privacy */
-"privacy.idleMessage" = "Находит историю, cookies и поддерживаемые хранилища Safari, Chrome, Firefox, Brave и Arc.";
+"privacy.idleMessage" = "Находит историю, cookies и поддерживаемые хранилища Safari, Firefox, Chrome, Brave, Arc, Edge, Vivaldi, Яндекс Браузера и Comet.";
 "privacy.running" = "Запущен";
 "privacy.clearedFmt" = "Выбранные история, cookies и данные перечисленных хранилищ %@ очищены";
 "privacy.alreadyClearFmt" = "В %@ больше нет записей для очистки";
@@ -552,12 +552,12 @@
 "leftovers.confirmBatchFmt" = "Переместить остаточные файлы %@ в Корзину?";
 "leftovers.noAccess" = "Без полного доступа к диску контейнеры и защищённый кэш чужих приложений не видны — часть остатков не найдётся.";
 "menubar.toggleFmt" = "Показывать «%@» в строке меню";
-"privacy.checked" = "История, cookies и поддерживаемые хранилища Safari, Chrome, Firefox, Brave и Arc";
+"privacy.checked" = "История, cookies и поддерживаемые хранилища Safari, Firefox, Chrome, Brave, Arc, Edge, Vivaldi, Яндекс Браузера и Comet";
 "privacy.col.browser" = "Браузер";
 "privacy.confirmClearFmt" = "Удалить выбранные записи %@ без возможности восстановления?";
-"privacy.confirmClearMsg" = "Без возможности восстановления очищаются доступные история и cookies, Local Storage, IndexedDB и старые базы данных Safari, Local Storage, Session Storage и IndexedDB сайтов в Chromium, а также хранилища сайтов Firefox. Возможно, придётся снова войти на сайты. Закладки Firefox, сохранённые пароли и данные автозаполнения сохраняются. В общих хранилищах Local Storage и Session Storage Chromium могут быть данные расширений.";
+"privacy.confirmClearMsg" = "Без возможности восстановления очищаются доступные история, cookies, частые сайты и значки сайтов, Local Storage, IndexedDB и старые базы данных Safari, Local Storage, Session Storage и IndexedDB сайтов в Chromium, а также хранилища сайтов Firefox. Возможно, придётся снова войти на сайты. Открытые вкладки сохраняются, кроме последнего сеанса Safari. Закладки Firefox, сохранённые пароли и данные автозаполнения сохраняются. В общих хранилищах Local Storage и Session Storage Chromium могут быть данные расширений.";
 "privacy.confirmQuitFmt" = "Закрыть запущенные браузеры и очистить выбранные записи %@?";
-"privacy.confirmQuitMsg" = "Запущенным браузерам будет предложено закрыться. Они могут спросить о несохранённых страницах. После выхода без возможности восстановления очищаются доступные история и cookies, Local Storage, IndexedDB и старые базы данных Safari, Local Storage, Session Storage и IndexedDB сайтов в Chromium, а также хранилища сайтов Firefox. Возможно, придётся снова войти на сайты. Закладки Firefox, сохранённые пароли и данные автозаполнения сохраняются. В общих хранилищах Local Storage и Session Storage Chromium могут быть данные расширений.";
+"privacy.confirmQuitMsg" = "Запущенным браузерам будет предложено закрыться. Они могут спросить о несохранённых страницах. После выхода без возможности восстановления очищаются доступные история, cookies, частые сайты и значки сайтов, Local Storage, IndexedDB и старые базы данных Safari, Local Storage, Session Storage и IndexedDB сайтов в Chromium, а также хранилища сайтов Firefox. Возможно, придётся снова войти на сайты. Открытые вкладки сохраняются, кроме последнего сеанса Safari. Закладки Firefox, сохранённые пароли и данные автозаполнения сохраняются. В общих хранилищах Local Storage и Session Storage Chromium могут быть данные расширений.";
 "privacy.deleteForGoodFmt" = "Удалить без возврата (%@)";
 "privacy.noAccessMissing" = "Без полного доступа к диску история Safari не видна, и раздел может показать «чисто», когда это не так.";
 "privacy.quitAndClearFmt" = "Завершить и удалить (%@)";

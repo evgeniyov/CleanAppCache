@@ -367,7 +367,7 @@
 "loginitems.status.translocated" = "Running from the disk image — move CleanAppCache to Applications and relaunch";
 
 /* Privacy */
-"privacy.idleMessage" = "Finds history, cookies and supported storage in Safari, Chrome, Firefox, Brave and Arc.";
+"privacy.idleMessage" = "Finds history, cookies and supported storage in Safari, Firefox, Chrome, Brave, Arc, Edge, Vivaldi, Yandex and Comet.";
 "privacy.running" = "Running";
 "privacy.clearedFmt" = "Selected history, cookies and listed storage cleared in %@";
 "privacy.alreadyClearFmt" = "No remaining records to clear in %@";
@@ -552,12 +552,12 @@
 "leftovers.confirmBatchFmt" = "Move the leftover files of %@ to the Trash?";
 "leftovers.noAccess" = "Without Full Disk Access other apps’ containers and protected caches stay invisible, so leftovers can be missed.";
 "menubar.toggleFmt" = "Show %@ in the menu bar";
-"privacy.checked" = "History, cookies and supported storage in Safari, Chrome, Firefox, Brave and Arc";
+"privacy.checked" = "History, cookies and supported storage in Safari, Firefox, Chrome, Brave, Arc, Edge, Vivaldi, Yandex and Comet";
 "privacy.col.browser" = "Browser";
 "privacy.confirmClearFmt" = "Permanently clear selected records in %@?";
-"privacy.confirmClearMsg" = "This permanently clears available history and cookies, Safari Local Storage, IndexedDB and legacy databases, Chromium Local Storage, Session Storage and site IndexedDB, and Firefox site storage. You may be signed out. Firefox bookmarks, saved passwords and autofill stay. Shared Chromium Local Storage and Session Storage can also contain extension data.";
+"privacy.confirmClearMsg" = "This permanently clears available history, cookies, top sites and site icons, Safari Local Storage, IndexedDB and legacy databases, Chromium Local Storage, Session Storage and site IndexedDB, and Firefox site storage. You may be signed out. Open tabs are kept, except Safari’s last session. Firefox bookmarks, saved passwords and autofill stay. Shared Chromium Local Storage and Session Storage can also contain extension data.";
 "privacy.confirmQuitFmt" = "Quit running browsers and clear selected records in %@?";
-"privacy.confirmQuitMsg" = "Running browsers are asked to quit and may ask about unsaved pages. After they quit, this permanently clears available history and cookies, Safari Local Storage, IndexedDB and legacy databases, Chromium Local Storage, Session Storage and site IndexedDB, and Firefox site storage. You may be signed out. Firefox bookmarks, saved passwords and autofill stay. Shared Chromium Local Storage and Session Storage can also contain extension data.";
+"privacy.confirmQuitMsg" = "Running browsers are asked to quit and may ask about unsaved pages. After they quit, this permanently clears available history, cookies, top sites and site icons, Safari Local Storage, IndexedDB and legacy databases, Chromium Local Storage, Session Storage and site IndexedDB, and Firefox site storage. You may be signed out. Open tabs are kept, except Safari’s last session. Firefox bookmarks, saved passwords and autofill stay. Shared Chromium Local Storage and Session Storage can also contain extension data.";
 "privacy.deleteForGoodFmt" = "Delete for good (%@)";
 "privacy.noAccessMissing" = "Without Full Disk Access, Safari history stays invisible and this section can report “clean” when it is not.";
 "privacy.quitAndClearFmt" = "Quit and delete (%@)";
