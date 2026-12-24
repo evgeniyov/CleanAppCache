@@ -4,14 +4,45 @@ import AppKit
 /// Conservative preflight: a closed window is not evidence that an app or build stopped.
 enum AppActivityGuard {
     static func cacheIsInUse(_ url: URL) -> Bool {
-        !runningCacheOwners(for: url).isEmpty
+        !runningCacheOwners(for: url).isEmpty || electronDataIsLocked(url)
+    }
+
+    /// Chromium locks its Local Storage database while the app runs, whatever
+    /// the app is called. Reading the lock changes nothing. A lock that cannot
+    /// be read counts as held.
+    static func electronDataIsLocked(_ cache: URL) -> Bool {
+        guard Scanner.electronCacheNames.contains(cache.lastPathComponent) else { return false }
+        let lock = cache.deletingLastPathComponent().appendingPathComponent("Local Storage/leveldb/LOCK")
+        let descriptor = open(lock.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { return errno != ENOENT }
+        defer { close(descriptor) }
+        var request = flock()
+        request.l_type = Int16(F_WRLCK)
+        request.l_whence = Int16(SEEK_SET)
+        return fcntl(descriptor, F_GETLK, &request) != 0 || request.l_type != Int16(F_UNLCK)
+    }
+
+    /// The Application Support folder of an Electron cache, lowercased.
+    private static func electronFolder(for url: URL, home: URL) -> String? {
+        let root = home.path + "/Library/Application Support/"
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(root) else { return nil }
+        let parts = path.dropFirst(root.count).split(separator: "/").map(String.init)
+        guard parts.count > 1, Scanner.electronCacheNames.contains(parts[1]) else { return nil }
+        return parts[0].lowercased()
     }
 
     static func runningCacheOwners(for url: URL) -> [NSRunningApplication] {
         let owners = cacheOwners(for: url)
         guard !owners.isEmpty else { return [] }
+        let folder = electronFolder(for: url, home: FileManager.default.homeDirectoryForCurrentUser)
         return NSWorkspace.shared.runningApplications.filter { app in
-            guard !app.isTerminated, let id = app.bundleIdentifier?.lowercased() else { return false }
+            guard !app.isTerminated else { return false }
+            // Electron names the data folder after the app, not its bundle ID.
+            if let folder, [app.localizedName, app.executableURL?.lastPathComponent,
+                            app.bundleURL?.deletingPathExtension().lastPathComponent]
+                .contains(where: { $0?.lowercased() == folder }) { return true }
+            guard let id = app.bundleIdentifier?.lowercased() else { return false }
             return owners.contains { owner in
                 id == owner || id.hasPrefix(owner + ".") || owner.hasPrefix(id + ".")
             }
@@ -20,6 +51,12 @@ enum AppActivityGuard {
 
     /// Vendor folders contain unrelated applications; ownership follows the product.
     static func cacheOwners(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Set<String> {
+        if let folder = electronFolder(for: url, home: home) {
+            // Apps whose data folder carries neither their name nor their ID.
+            let aliases = ["yandexmusic": "ru.yandex.desktop.music", "kimi-desktop": "com.moonshot.kimichat",
+                           "codex": "com.openai.codex"]
+            return [aliases[folder] ?? folder]
+        }
         let roots = [home.path + "/Library/Caches/", home.path + "/Library/Logs/"]
         let path = url.standardizedFileURL.path
         guard let root = roots.first(where: { path.hasPrefix($0) }) else { return [] }
@@ -35,6 +72,12 @@ enum AppActivityGuard {
             case "chrome dev": return ["com.google.chrome.dev"]
             default: return ["com.google"]
             }
+        }
+        if entry == "yandex" {
+            let products = ["yandexbrowser": "ru.yandex.desktop.yandex-browser",
+                            "telemost": "ru.yandex.desktop.telemost"]
+            if parts.count > 1, let product = products[parts[1]] { return [product] }
+            return Set(products.values)
         }
         let aliases: [String: String] = ["firefox": "org.mozilla.firefox",
             "microsoft edge": "com.microsoft.edgemac", "bravesoftware": "com.brave.browser",

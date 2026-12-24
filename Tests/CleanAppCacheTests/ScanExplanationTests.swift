@@ -64,6 +64,52 @@ final class ScanExplanationTests: XCTestCase {
         XCTAssertTrue(owners("Library/CachesExtra/Google/Chrome").isEmpty)
     }
 
+    func testYandexAndElectronCachesHaveTheirOwnOwners() {
+        let home = URL(fileURLWithPath: "/Users/synthetic")
+        func owners(_ path: String) -> Set<String> {
+            AppActivityGuard.cacheOwners(for: home.appendingPathComponent("Library/" + path), home: home)
+        }
+        XCTAssertEqual(owners("Caches/Yandex/YandexBrowser"), ["ru.yandex.desktop.yandex-browser"])
+        XCTAssertEqual(owners("Caches/Yandex"), ["ru.yandex.desktop.yandex-browser", "ru.yandex.desktop.telemost"])
+        XCTAssertEqual(owners("Application Support/YandexMusic/Code Cache"), ["ru.yandex.desktop.music"])
+        XCTAssertEqual(owners("Application Support/obsidian/Cache"), ["obsidian"])
+        XCTAssertTrue(owners("Application Support/obsidian/Local Storage").isEmpty)
+        XCTAssertTrue(owners("Application Support/MobileSync/Backup").isEmpty)
+    }
+
+    func testElectronCachesNeedTheMarkerAndAreNeverPreselected() async throws {
+        let support = root.appendingPathComponent("Support")
+        let caches = root.appendingPathComponent("Caches")
+        try fm.createDirectory(at: caches, withIntermediateDirectories: true)
+        for path in ["Editor/Preferences", "Editor/Cache/data", "Editor/Code Cache/data", "Editor/User/notes",
+                     "Player/Local Storage/leveldb/CURRENT", "Player/GPUCache/data",
+                     "Studio/Cache/project", "Launcher/Preferences", "Launcher/cache/data"] {
+            let url = try file("Support/" + path)
+            try age(url.deletingLastPathComponent())
+        }
+        try fm.createSymbolicLink(at: support.appendingPathComponent("Linked"),
+                                  withDestinationURL: support.appendingPathComponent("Editor"))
+
+        let result = await scan(Scanner.userCacheSource(caches.path, applicationSupport: support.path))
+
+        XCTAssertEqual(Set(result.items.map { $0.url.path.replacingOccurrences(of: support.path + "/", with: "") }),
+                       ["Editor/Cache", "Editor/Code Cache", "Player/GPUCache"])
+        XCTAssertTrue(result.items.allSatisfy { !$0.autoSelect })
+    }
+
+    func testElectronLockMarksTheCacheInUse() throws {
+        let cache = try file("App/Cache/data").deletingLastPathComponent()
+        XCTAssertFalse(AppActivityGuard.electronDataIsLocked(cache), "no database, no lock")
+        let lock = try file("App/Local Storage/leveldb/LOCK")
+        XCTAssertFalse(AppActivityGuard.electronDataIsLocked(cache))
+        let descriptor = open(lock.path, O_RDWR)
+        XCTAssertGreaterThanOrEqual(descriptor, 0)
+        defer { close(descriptor) }
+        XCTAssertEqual(flock(descriptor, LOCK_EX | LOCK_NB), 0)
+        XCTAssertTrue(AppActivityGuard.cacheIsInUse(cache))
+        XCTAssertFalse(AppActivityGuard.electronDataIsLocked(cache.deletingLastPathComponent()))
+    }
+
     func testActiveIDEIsSkippedIndependentlyFromClosedChrome() async throws {
         let chrome = try file("Google/Chrome/cache").deletingLastPathComponent()
         let studio = try file("Google/AndroidStudio2026.1/cache").deletingLastPathComponent()

@@ -25,8 +25,12 @@ public actor Scanner {
         /// deleting scratch files of an app that is using them right now.
         let minAge: TimeInterval
         let excluding: Set<String>
+        /// When set, only entries with exactly these names are offered.
+        let only: Set<String>?
 
-        init(_ path: String, autoSelect: Bool = true, minAge: TimeInterval = 0, excluding: Set<String> = []) {
+        init(_ path: String, autoSelect: Bool = true, minAge: TimeInterval = 0, excluding: Set<String> = [],
+             only: Set<String>? = nil) {
+            self.only = only
             self.path = path
             self.autoSelect = autoSelect
             self.excluding = excluding
@@ -63,10 +67,35 @@ public actor Scanner {
 
     static let googleBrowserNames: Set<String> = ["Chrome", "Chrome Beta", "Chrome Canary", "Chrome Dev"]
 
-    static func userCacheSource(_ root: String) -> CategorySource {
+    static func userCacheSource(_ root: String, applicationSupport: String? = nil) -> CategorySource {
         .children(roots: [ChildRoot(root, excluding: browserCacheNames),
-                          ChildRoot(root + "/Google", excluding: googleBrowserNames)],
+                          ChildRoot(root + "/Google", excluding: googleBrowserNames)]
+                      + (applicationSupport.map(electronCacheRoots) ?? []),
                   excluding: [])
+    }
+
+    /// Cache folders Chromium creates in the data folder of every Electron app.
+    static let electronCacheNames: Set<String> = [
+        "Cache", "Code Cache", "GPUCache", "CachedData", "DawnWebGPUCache", "DawnGraphiteCache"
+    ]
+
+    /// Data folders directly inside Application Support that Chromium wrote:
+    /// `Preferences` or `Local Storage` lies beside the caches. An unrelated
+    /// app may keep real data in a folder called `Cache`, so the marker is
+    /// required and nothing found here is preselected.
+    private static func electronCacheRoots(_ support: String) -> [ChildRoot] {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(atPath: support)) ?? []).sorted().compactMap { name in
+            let folder = URL(fileURLWithPath: support).appendingPathComponent(name)
+            guard let info = FileSnapshot(at: folder), info.mode & S_IFMT == S_IFDIR,
+                  let entries = try? fm.contentsOfDirectory(atPath: folder.path),
+                  !electronCacheNames.isDisjoint(with: entries) else { return nil }
+            let storage = FileSnapshot(at: folder.appendingPathComponent("Local Storage"))
+            let isChromium = (entries.contains("Preferences")
+                              && FileSnapshot(at: folder.appendingPathComponent("Preferences"))?.isRegularFile == true)
+                || (entries.contains("Local Storage") && storage.map { $0.mode & S_IFMT == S_IFDIR } == true)
+            return isChromium ? ChildRoot(folder.path, autoSelect: false, only: electronCacheNames) : nil
+        }
     }
 
     static func browserCacheSource(_ root: String) -> CategorySource {
@@ -121,7 +150,8 @@ public actor Scanner {
             (.systemCache, .children(roots: [
                 ChildRoot("/Library/Caches", autoSelect: false)
             ], excluding: [])),
-            (.userCache, Self.userCacheSource(userCaches)),
+            (.userCache, Self.userCacheSource(
+                userCaches, applicationSupport: home.appendingPathComponent("Library/Application Support").path)),
             (.browserJunk, Self.browserCacheSource(userCaches)),
             (.logs, .children(roots: [
                 ChildRoot(home.appendingPathComponent("Library/Logs").path),
@@ -293,6 +323,7 @@ public actor Scanner {
                 var candidates: [URL] = []
                 for child in contents(url) {
                     if Task.isCancelled { break }
+                    if let only = root.only, !only.contains(child.lastPathComponent) { continue }
                     if excluding.contains(child.lastPathComponent) || root.excluding.contains(child.lastPathComponent) { continue }
                     if Self.excludedChildPaths.contains(child.standardizedFileURL.path) {
                         record(child, .ownLogs)
