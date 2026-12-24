@@ -19,16 +19,38 @@ enum SpotlightApps {
     }
 
     /// An app in the Trash no longer owns its data.
-    static func names(of bundles: [URL], until deadline: Date = .distantFuture) -> Set<String> {
-        let kept = bundles.filter { !$0.pathComponents.contains(".Trash") && !$0.pathComponents.contains(".Trashes") }
-        var names = Set(kept.map { $0.deletingPathExtension().lastPathComponent.lowercased() })
-        // Reading each Info.plist is the slow half, so the file names go first.
-        for bundle in kept {
+    /// Nor does a faceless helper in `~/Library`: an updater stays there after its
+    /// app is removed and carries the app's name. Apps with a window count even
+    /// there, because launchers such as Steam install into `~/Library`.
+    static func names(of bundles: [URL], until deadline: Date = .distantFuture,
+                      home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Set<String> {
+        let library = home.appendingPathComponent("Library").path
+        var names: Set<String> = []
+        var kept: [(url: URL, info: NSDictionary?)] = []
+        for bundle in bundles where !bundle.pathComponents.contains(".Trash")
+            && !bundle.pathComponents.contains(".Trashes") {
+            var info: NSDictionary?
+            if PathGuard.isUnder(bundle.path, library), Date() < deadline {
+                info = NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))
+                if isFaceless(info) { continue }
+            }
+            names.insert(bundle.deletingPathExtension().lastPathComponent.lowercased())
+            kept.append((bundle, info))
+        }
+        // Reading every other Info.plist is the slow half, so the file names go first.
+        for (bundle, known) in kept {
             guard Date() < deadline else { break }
-            let info = NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))
+            let info = known ?? NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))
             names.formUnion(AppManager.bundleNames(at: bundle, info: info, includingExecutable: true))
         }
         return names
+    }
+
+    /// Info.plist files spell these flags as a boolean, a number or a string.
+    private static func isFaceless(_ info: NSDictionary?) -> Bool {
+        ["LSUIElement", "LSBackgroundOnly"].contains { key in
+            (info?[key] as? NSNumber)?.boolValue ?? (info?[key] as? NSString)?.boolValue ?? false
+        }
     }
 
     private static func bundles(until deadline: Date) -> [URL] {

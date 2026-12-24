@@ -266,4 +266,25 @@ final class LeftoverRevalidationTests: XCTestCase {
         XCTAssertEqual(unowned(unavailable).map(\.id), ["Moonbase"])
         XCTAssertTrue(removable(unavailable))
     }
+
+    func testAFacelessHelperInLibraryDoesNotOwnItsAppsFolder() throws {
+        func names(in folder: String, flag: Any?) throws -> Set<String> {
+            let bundle = root.appendingPathComponent(folder).appendingPathComponent("MoonbaseUpdater.app")
+            try writeTestApplication(bundle, id: "com.cacfixture.updater", name: "Moonbase")
+            if let flag {
+                let plist = bundle.appendingPathComponent("Contents/Info.plist")
+                let info = try XCTUnwrap(NSMutableDictionary(contentsOf: plist))
+                info["LSUIElement"] = flag
+                try info.write(to: plist)
+            }
+            defer { try? FileManager.default.removeItem(at: bundle) }
+            return SpotlightApps.names(of: [bundle], home: root)
+        }
+        let updaters = "Library/Application Support/Vendor"
+        XCTAssertEqual(try names(in: updaters, flag: true), [])
+        XCTAssertEqual(try names(in: updaters, flag: "1"), [])
+        XCTAssertTrue(try names(in: updaters, flag: nil).contains("moonbase"))
+        XCTAssertTrue(try names(in: updaters, flag: false).contains("moonbase"))
+        XCTAssertTrue(try names(in: "Documents", flag: true).contains("moonbase"))
+    }
 }

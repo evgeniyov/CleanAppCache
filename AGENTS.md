@@ -163,7 +163,8 @@ These instructions apply to coding agents in this repository. Human contributors
   still has an app installed as `uncertain` (never selected in bulk). Plain-name
   Application Support folders of at least 50 MB, unchanged for 90 days and claimed
   by no app in the application folders, running or known to Spotlight outside the
-  Trash (`SpotlightApps`, skipped when Spotlight is unavailable), are listed as `ownerUnknown`: always uncertain, never
+  Trash (`SpotlightApps`, skipped when Spotlight is unavailable; faceless helpers in
+  `~/Library` do not count), are listed as `ownerUnknown`: always uncertain, never
   selected in bulk, Trash only. `removalValidator` rechecks the same conditions. Orphans
   revalidate the selected identity and missing-owner/binary reason before removal.
   The scan and removal apply the same ownership checks.
