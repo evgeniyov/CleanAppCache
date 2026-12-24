@@ -246,6 +246,20 @@ final class ScanSizingTests: XCTestCase {
         XCTAssertEqual(result.refused, 1)
     }
 
+    func testSystemDataSumsEveryDirectFolder() throws {
+        let first = try folder("vm"), second = try folder("swap")
+        try payload(in: first)
+        try payload(in: second)
+        let missing = root.appendingPathComponent("missing").path
+        let component = SystemDataManager.directComponent(.swapVM, paths: [first.path, second.path, missing])
+        XCTAssertEqual(component.count, 2)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(component.bytes), 16_384)
+        XCTAssertFalse(component.isPartial)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: second.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: second.path) }
+        XCTAssertTrue(SystemDataManager.directComponent(.swapVM, paths: [first.path, second.path]).isPartial)
+    }
+
     func testLargeFilesTimeoutWithNoMatchesIsPartial() async throws {
         let command = try executable("waiting-find", body: "exec /bin/sleep 30")
         let result = await LargeFilesViewModel.scanForLargeFiles(root: root, minBytes: 1,

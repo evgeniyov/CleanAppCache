@@ -5,7 +5,7 @@ import SwiftUI
 // This is one of the eight scan sections, and the one that cannot be an adapter
 // onto `ScanResultView`. The reason is not cosmetic: every other section has a
 // checkbox column and a "Clean selected" button, and this screen can clean
-// exactly one of its seven components. Purgeable space, swap, the Spotlight
+// exactly one of its eight components. Purgeable space, swap, the Spotlight
 // index, the system caches and logs are measured here to explain the Finder
 // figure, not to be deleted — the caches are cleaned in Smart Cleanup, the rest
 // is macOS's to manage. A checkbox on those rows over a clean button would
@@ -484,8 +484,10 @@ public struct SystemDataView: View {
             text = loc.s("detail.sizeUnavailable")
         } else {
             switch component.kind {
-            case .systemCaches, .systemLogs: text = loc.s("sysdata.note.cleanedInCleanup")
-            default:                         text = loc.s("sysdata.note.systemManaged")
+            case .systemCaches: text = loc.s("sysdata.note.cleanedInCleanup")
+            // Cleanup reaches /var/log only; macOS trims the unified logs itself.
+            case .systemLogs:   text = loc.s("sysdata.note.logsPartlyCleaned")
+            default:            text = loc.s("sysdata.note.systemManaged")
             }
         }
         if let count = component.count {

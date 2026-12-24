@@ -36,11 +36,12 @@ public struct SystemDataComponent: Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case purgeable      // space macOS can free on demand (incl. snapshots)
         case snapshots      // local TM snapshots (listed separately)
-        case swapVM         // /private/var/vm — swap files + sleepimage
+        case swapVM         // sleepimage + swap files on the VM volume
         case systemCaches   // /Library/Caches + /private/var/folders
-        case systemLogs     // /private/var/log + /Library/Logs
+        case systemLogs     // log folders + the unified log store
         case spotlight      // Spotlight index (needs Full Disk Access)
         case updates        // staged macOS updates
+        case systemAssets   // models, voices, fonts macOS downloads by itself
 
         public var icon: String {
             switch self {
@@ -51,6 +52,7 @@ public struct SystemDataComponent: Identifiable, Sendable {
             case .systemLogs:   return "doc.text"
             case .spotlight:    return "magnifyingglass.circle"
             case .updates:      return "arrow.down.circle"
+            case .systemAssets: return "shippingbox"
             }
         }
 
@@ -118,15 +120,17 @@ public actor SystemDataManager {
         // When tmutil refused, the count is unknown too: nil, never 0.
         components.append(SystemDataComponent(kind: .snapshots, bytes: nil, count: snapshots?.count))
 
-        // Swap + sleepimage: few large files — sum them directly.
-        let vm = directSize(of: "/private/var/vm")
-        components.append(SystemDataComponent(kind: .swapVM, bytes: vm.bytes, count: vm.count))
+        // Few large files — sum them directly. The sleep image stays on the
+        // Data volume, while swap files live on the separate VM volume.
+        components.append(Self.directComponent(.swapVM, paths: ["/private/var/vm", "/System/Volumes/VM"]))
 
         let roots: [(SystemDataComponent.Kind, [String])] = [
             (.systemCaches, ["/Library/Caches", "/private/var/folders"]),
-            (.systemLogs, ["/private/var/log", "/Library/Logs"]),
+            (.systemLogs, ["/private/var/log", "/Library/Logs",
+                           "/private/var/db/diagnostics", "/private/var/db/uuidtext"]),
             (.spotlight, ["/System/Volumes/Data/.Spotlight-V100"]),
-            (.updates, ["/Library/Updates", "/System/Volumes/Update"])
+            (.updates, ["/Library/Updates", "/System/Volumes/Update"]),
+            (.systemAssets, ["/System/Library/AssetsV2"])
         ]
         let cache = StorageManager.shared.diskCache
         let generation = await cache.generation
@@ -177,20 +181,24 @@ public actor SystemDataManager {
 
     // MARK: Direct sizing (small dirs)
 
-    private func directSize(of path: String) -> (bytes: UInt64?, count: Int?) {
+    nonisolated static func directComponent(_ kind: SystemDataComponent.Kind, paths: [String]) -> SystemDataComponent {
         let fm = FileManager.default
-        guard let contents = try? fm.contentsOfDirectory(
-            at: URL(fileURLWithPath: path),
-            includingPropertiesForKeys: [.fileSizeKey, .totalFileAllocatedSizeKey]
-        ) else { return (nil, nil) }
         var total: UInt64 = 0
         var n = 0
-        for url in contents {
-            let v = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
-            let size = v?.totalFileAllocatedSize ?? v?.fileSize ?? 0
-            if size > 0 { total += UInt64(size); n += 1 }
+        var partial = false
+        for path in paths where fm.fileExists(atPath: path) {
+            guard let contents = try? fm.contentsOfDirectory(
+                at: URL(fileURLWithPath: path),
+                includingPropertiesForKeys: [.fileSizeKey, .totalFileAllocatedSizeKey]
+            ) else { partial = true; continue }
+            for url in contents {
+                let v = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
+                let size = v?.totalFileAllocatedSize ?? v?.fileSize ?? 0
+                if size > 0 { total += UInt64(size); n += 1 }
+            }
         }
-        return (total > 0 ? total : nil, n > 0 ? n : nil)
+        return SystemDataComponent(kind: kind, bytes: total > 0 ? total : nil, count: n > 0 ? n : nil,
+                                   isPartial: partial)
     }
 
     // MARK: Snapshots (tmutil)

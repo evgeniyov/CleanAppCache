@@ -415,11 +415,11 @@
 "sysdata.snapshots.title" = "Локальные снапшоты Time Machine";
 "sysdata.snapshots.desc" = "Ежечасные резервные копии на диске. Они удерживают блоки удалённых файлов — причина №1, почему удаление не освобождает место.";
 "sysdata.swapVM.title" = "Подкачка и образ сна";
-"sysdata.swapVM.desc" = "Файлы подкачки и образ гибернации в /private/var/vm. Управляются macOS; уменьшаются после перезагрузки.";
+"sysdata.swapVM.desc" = "Файлы подкачки и образ гибернации в /System/Volumes/VM и /private/var/vm. Управляются macOS; уменьшаются после перезагрузки.";
 "sysdata.systemCaches.title" = "Системные кэши";
 "sysdata.systemCaches.desc" = "/Library/Caches и временные деревья в /private/var/folders.";
 "sysdata.systemLogs.title" = "Системные логи";
-"sysdata.systemLogs.desc" = "Диагностические логи в /private/var/log и /Library/Logs.";
+"sysdata.systemLogs.desc" = "Логи в /private/var/log и /Library/Logs и единый журнал в /private/var/db. Единый журнал macOS сокращает сама.";
 "sysdata.spotlight.title" = "Индекс Spotlight";
 "sysdata.spotlight.desc" = "Поисковый индекс. Для измерения нужен Full Disk Access.";
 "sysdata.updates.title" = "Загруженные обновления";
@@ -1292,3 +1292,6 @@
 "large.vmDisk" = "Диск виртуальной машины";
 "large.vmDiskHelp" = "Здесь все данные виртуальной машины или её контейнеров. Управляйте им в приложении, которое его создало.";
 "dup.excluded" = "В выбранной папке не проверяются скрытые файлы и папки, включая ~/Library, и содержимое приложений и медиатек.";
+"sysdata.systemAssets.title" = "Системные ресурсы";
+"sysdata.systemAssets.desc" = "Файлы, которые macOS загружает для своих функций: модели Apple Intelligence, голоса, шрифты. macOS сама добавляет и удаляет их.";
+"sysdata.note.logsPartlyCleaned" = "Частично очищается в «Очистке»";

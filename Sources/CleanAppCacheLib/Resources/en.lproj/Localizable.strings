@@ -415,11 +415,11 @@
 "sysdata.snapshots.title" = "Local Time Machine Snapshots";
 "sysdata.snapshots.desc" = "Hourly on-disk backups. They hold on to deleted files' blocks — the #1 reason deleting files doesn't free space.";
 "sysdata.swapVM.title" = "Swap & Sleep Image";
-"sysdata.swapVM.desc" = "Virtual-memory swap files and the hibernation image in /private/var/vm. Managed by macOS; shrinks after a restart.";
+"sysdata.swapVM.desc" = "Virtual-memory swap files and the hibernation image in /System/Volumes/VM and /private/var/vm. Managed by macOS; shrinks after a restart.";
 "sysdata.systemCaches.title" = "System Caches";
 "sysdata.systemCaches.desc" = "/Library/Caches and per-user temp trees in /private/var/folders.";
 "sysdata.systemLogs.title" = "System Logs";
-"sysdata.systemLogs.desc" = "Diagnostic logs in /private/var/log and /Library/Logs.";
+"sysdata.systemLogs.desc" = "Logs in /private/var/log and /Library/Logs, and the unified logs in /private/var/db. macOS trims the unified logs itself.";
 "sysdata.spotlight.title" = "Spotlight Index";
 "sysdata.spotlight.desc" = "Search index. Requires Full Disk Access to measure.";
 "sysdata.updates.title" = "Staged Updates";
@@ -1291,3 +1291,6 @@
 "large.vmDisk" = "Virtual machine disk";
 "large.vmDiskHelp" = "It holds all data of the virtual machine or its containers. Manage it in the app that created it.";
 "dup.excluded" = "Not searched inside the chosen folder: hidden files and folders, including ~/Library, and the contents of apps and photo libraries.";
+"sysdata.systemAssets.title" = "System Assets";
+"sysdata.systemAssets.desc" = "Files macOS downloads for its own features, such as Apple Intelligence models, voices and fonts. macOS adds and removes them itself.";
+"sysdata.note.logsPartlyCleaned" = "Partly cleared in Cleanup";
