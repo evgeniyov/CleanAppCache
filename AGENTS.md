@@ -77,13 +77,18 @@ These instructions apply to coding agents in this repository. Human contributors
   symlinks and `..` and compares case-insensitively on path-component
   boundaries. A caller may pass `allowing: [.launchdJob]` to reach a single
   job plist in `/Library/LaunchAgents|LaunchDaemons` or a helper in
-  `/Library/PrivilegedHelperTools` (Startup and Orphans only).
+  `/Library/PrivilegedHelperTools` (Startup and Orphans only). `[.packageCheckouts]`
+  lets `rejectTree` accept the `.git` folder of package clones in
+  `<project>/.build/checkouts/<name>` (with a sibling `Package.swift`) and
+  `DerivedData/<x>/SourcePackages/checkouts/<name>`. `PackageCheckouts` refuses
+  clones with local changes by reading git's files, never by running git. Only
+  Developer's `.build` and DerivedData rows and System Junk's DerivedData pass it.
 - `RemovalCheck` (`Core/RemovalCheck.swift`) checks items before removal with
   `trashObstacle` and `deleteObstacle`. It classifies failures with these
   `RemovalObstacle` values:
   `needsAdmin` (POSIX), `privacyProtected` (TCC, Full Disk Access or App
-  Management), `systemProtected` (SIP, read-only volume), `locked`, `inUse`
-  and `other`. A password helps with the POSIX failure but does not help with
+  Management), `systemProtected` (SIP, read-only volume), `locked`, `inUse`,
+  `unverified` (the activity check could not finish), `changedSinceScan` and `other`. A password helps with the POSIX failure but does not help with
   the TCC failure. `RemovalReport`
   presents one toast per obstacle with its action.
 - `TrashService` is the default service. It moves items to the Trash and
@@ -110,19 +115,26 @@ These instructions apply to coding agents in this repository. Human contributors
   stores `freedBytes` for permanent deletions and `trashedBytes` for items
   moved to the Trash that are still on disk. Totals count freed space only, so emptying the Trash
   through Smart Cleanup does not count the same bytes twice. Trash-based call
-  sites pass `trashedBytes`, permanent ones `freedBytes`.
+  sites pass `trashedBytes`, permanent ones `freedBytes`. Privacy records keep the
+  browser name and counts, never sites or paths. Snapshot records have a count
+  and no bytes. Tests pass their own `CleanupHistory(directory:)`.
 - `Scanner` scans the Smart Cleanup categories. `excludedChildPaths` keeps
   the app's own log folder (`~/Library/Logs/CleanAppCache`) out of the Logs category.
   Each fresh result includes the object and parent identities from the scan.
   Cached results require a fresh scan before cleanup. Confirmations hold a fixed
-  selection from one scan, including quick cleanup in the menu bar.
+  selection from one scan, including quick cleanup in the menu bar. Electron caches in
+  Application Support need an exact folder name and a Chromium marker, and are
+  never preselected.
 - `StorageManager` / `DiskCacheManager` persist invalidation before notifying
   views. Cache generations reject measurements spanning a cleanup. Open detail
   views retain visible rows as stale and discard measurements still in progress.
 - `SystemMonitor` reads CPU, memory, network, disk, processes and sensors. Each
   instance owns its own `IOReportFreq`, `SMCReader` and `IOHIDThermal`. The
   in-app monitor uses `SystemMonitor.shared`. `MenuBarController` creates a
-  separate instance, so they never share subscription state or delta counters.
+  separate instance, so they never share subscription state or delta counters. Processes
+  of other users are unreadable. `UnreadableProcesses` carries their count and an
+  upper bound for their CPU, which includes processes that exited between two
+  samples. Never show it as an exact figure.
 - `AppManager` finds apps, uninstalls them with `check` followed by
   `uninstall(_:adminPrompt:)`, and reads last-opened dates from Spotlight
   (`kMDItemLastUsedDate`). Associated files
@@ -137,7 +149,10 @@ These instructions apply to coding agents in this repository. Human contributors
   Changed targets require a rescan. For apps with a bundle ID and no other
   installed copy, exact app-name matches in Application Support, Caches and
   Logs appear separately as possibly related folders. The match checks the
-  bundle filename, name, display name and executable. Shared, protected and
+  bundle filename, name, display name and executable. `DeclaredAppNames` adds
+  folder names from `app.asar`'s `package.json`, `app-update.yml` and a small
+  bundle-ID table. Archive reads are size-bounded, and malformed input yields no
+  names. Shared, protected and
   symlinked folders stay out of this list, and competing app names exclude a
   match. These folders are off by default and excluded from the app's size
   and file count. `installedInventory()` adds the IDs of bundles inside
@@ -145,8 +160,21 @@ These instructions apply to coding agents in this repository. Human contributors
 - `LeftoversManager` / `OrphanScanner` ask LaunchServices before treating an
   app as uninstalled, so an app run from outside `/Applications` keeps its data.
   Leftovers also skips names of installed apps and marks an ID whose vendor
-  still has an app installed as `uncertain` (never selected in bulk). Orphans
+  still has an app installed as `uncertain` (never selected in bulk). Plain-name
+  Application Support folders of at least 50 MB, unchanged for 90 days and claimed
+  by nothing installed, are listed as `ownerUnknown`: always uncertain, never
+  selected in bulk, Trash only. `removalValidator` rechecks the same conditions. Orphans
   revalidate the selected identity and missing-owner/binary reason before removal.
+  The scan and removal apply the same ownership checks.
+- `DevCleanManager` never cleans the IDs in `informationOnlyIDs` (Colima).
+- Large Files prunes `PathGuard.systemPrefixes` when the root is `/` and allows
+  300 s there, 60 s elsewhere. `LargeFile.isVirtualMachineDisk` keeps Docker,
+  OrbStack, Lima and Colima disks visible but never selectable. They stay out of
+  `PathGuard` because Developer cleans Docker and OrbStack.
+- `StorageSnapshotComparison` marks uncertainty per row. After a change in
+  unreadable paths, folder amounts are `approximate` (hard links), and
+  `amountKnown` is false when a side has no measurement.
+- In the Security audit a missing preference key is unknown, not off.
 
 ### DeletionRoutingTests
 `Tests/CleanAppCacheTests/DeletionRoutingTests.swift` scans `Sources/` (with
@@ -176,7 +204,9 @@ C wrapper, a command assembled from pieces) is not detected, so review for it.
 - **Startup** leaves the items' files in place. The "turn off" action removes a login item
   (System Events), writes a per-user launchd override for user and global
   agents (no password), and disables daemons in the system domain as root
-  after one password (`StartupManager.disableDaemons`).
+  after one password (`StartupManager.disableDaemons`). A login item without a path
+  is removed by name only when exactly one item has that name and its path is
+  still missing.
 - **Permanent** (`DeletionService` or `tmutil`), always behind a confirmation
   that says the action is permanent: emptying the Trash (Smart Cleanup's Trash
   category), the uninstaller (bundle and bundle-associated files), Developer caches

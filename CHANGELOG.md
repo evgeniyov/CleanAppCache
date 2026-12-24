@@ -4,6 +4,49 @@ Version headings use the form `## <version> — <YYYY-MM-DD>`. When you push a `
 section into the GitHub release description. Both `v1.0.0` and `v1.0` match
 `## 1.0`.
 
+## Unreleased
+
+### Added
+
+- The uninstaller finds folders that Electron apps and Telegram keep under
+  another name.
+- Leftovers lists large folders of unknown owner that have not changed for
+  90 days. They are never selected in bulk.
+- Startup can remove login items whose app is missing.
+- Privacy supports Yandex Browser, Comet, Edge and Vivaldi, and clears top
+  sites and site icons.
+- Smart Cleanup offers the caches Electron apps keep in Application Support.
+  They are not selected by default.
+- Developer shows the Clang module cache, and Colima's size for information.
+- Monitor shows how many system and other-user processes it cannot read, with
+  an upper limit for their CPU use.
+- History records Privacy cleanups and Time Machine snapshot removal.
+- The Security audit warns when security fixes are not installed automatically,
+  or when the password is required more than 5 minutes after sleep.
+
+### Changed
+
+- Large Files and Duplicates say what they do not search.
+- What changed shows approximate amounts instead of hiding them when a folder
+  could not be read.
+- System Data counts swap files, unified logs and system assets.
+- Storage opens the `.codex` folder.
+- Monitor explains blank Network, Disk, GPU and Battery charts.
+- Settings says when macOS blocks notifications for an enabled alert.
+- Startup shows always-on jobs as starting at login and says that some items
+  appear only in System Settings.
+
+### Fixed
+
+- Large build folders are no longer reported as in use forever. The message
+  names the process that blocks a cleanup.
+- Swift build folders and DerivedData with downloaded packages can be deleted.
+  Folders with edited packages are kept.
+- A whole-disk Large Files search skips system folders and has more time to
+  reach your files.
+- Large Files no longer lets you select virtual machine disks.
+- Orphans no longer lists jobs whose app is still installed.
+
 ## 0.9.7 — 2026-12-23
 
 ### Added
