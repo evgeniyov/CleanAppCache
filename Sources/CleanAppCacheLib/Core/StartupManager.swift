@@ -87,23 +87,24 @@ public actor StartupManager {
     /// login item's `.app` bundle again.
     private var programSizeCache: [String: UInt64] = [:]
 
+    /// Where launchd jobs are registered.
+    static let jobDirectories: [(URL, StartupItem.Scope)] = [
+        (FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents"),  .userAgent),
+        (URL(fileURLWithPath: "/Library/LaunchAgents"),       .globalAgent),
+        (URL(fileURLWithPath: "/Library/LaunchDaemons"),      .daemon)
+    ]
+
     // MARK: Scan
 
     public func scan() async -> [StartupItem] {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let sources: [(URL, StartupItem.Scope)] = [
-            (home.appendingPathComponent("Library/LaunchAgents"), .userAgent),
-            (URL(fileURLWithPath: "/Library/LaunchAgents"),       .globalAgent),
-            (URL(fileURLWithPath: "/Library/LaunchDaemons"),      .daemon)
-        ]
-
         // Effective enable/disable state, read once per scan.
         let gui = Self.readOverrides(domain: "gui/\(getuid())")
         let system = Self.readOverrides(domain: "system")
 
         var items: [StartupItem] = []
         let fm = FileManager.default
-        for (dir, scope) in sources {
+        for (dir, scope) in Self.jobDirectories {
             guard let contents = try? fm.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: nil
             ) else { continue }
@@ -445,7 +446,13 @@ public actor StartupManager {
     /// Labels absent from the result have no override and fall back to the plist.
     /// Older macOS prints `=> true/false` instead; both spellings are accepted.
     static func readOverrides(domain: String) -> [String: Bool] {
-        guard let out = runLaunchctl(["print-disabled", domain]) else { return [:] }
+        overridesIfReadable(domain: domain) ?? [:]
+    }
+
+    /// Nil when launchd did not answer, so a caller can tell that from a
+    /// domain without overrides.
+    static func overridesIfReadable(domain: String) -> [String: Bool]? {
+        guard let out = runLaunchctl(["print-disabled", domain]) else { return nil }
         var result: [String: Bool] = [:]
         for line in out.split(separator: "\n") {
             guard let arrow = line.range(of: "=>") else { continue }
@@ -483,5 +490,52 @@ public actor StartupManager {
         watchdog.cancel()
         guard task.terminationStatus == 0 else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+// MARK: - Jobs inside an app bundle
+
+/// The launchd jobs an app runs from inside its own bundle, for the
+/// uninstaller. Tests replace every member, so they never run `launchctl`.
+struct BundleJobs: Sendable {
+    var directories = StartupManager.jobDirectories
+    var overrides: @Sendable (String) -> [String: Bool]? = { StartupManager.overridesIfReadable(domain: $0) }
+    var setEnabled: @Sendable (Bool, StartupItem) async -> Bool = {
+        await StartupManager.shared.setEnabled($0, for: $1)
+    }
+
+    func find(in bundle: URL) async -> [StartupItem] {
+        var jobs: [StartupItem] = []
+        for (directory, scope) in directories {
+            let plists = (try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil)) ?? []
+            for url in plists.sorted(by: { $0.path < $1.path }) where url.pathExtension == "plist" {
+                if let job = await job(at: url, scope: scope, in: bundle) { jobs.append(job) }
+            }
+        }
+        return jobs
+    }
+
+    /// Reads the plist now; nil unless its program lies inside `bundle`.
+    /// An agent whose state launchd does not report is also nil: turning it
+    /// back on later could enable one the user had turned off.
+    func job(at url: URL, scope: StartupItem.Scope, in bundle: URL) async -> StartupItem? {
+        func read(_ overrides: [String: Bool]) async -> StartupItem? {
+            guard let item = await StartupManager.shared.parse(url: url, scope: scope, overrides: overrides),
+                  item.program.hasPrefix("/"),
+                  PathGuard.isUnder(Self.resolved(URL(fileURLWithPath: item.program)), Self.resolved(bundle))
+            else { return nil }
+            return item
+        }
+        // launchd is asked only about a job that matches.
+        guard let item = await read([:]) else { return nil }
+        guard let current = overrides(scope == .daemon ? "system" : "gui/\(getuid())") else {
+            return scope == .daemon ? item : nil
+        }
+        return await read(current)
+    }
+
+    private static func resolved(_ url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path.lowercased()
     }
 }

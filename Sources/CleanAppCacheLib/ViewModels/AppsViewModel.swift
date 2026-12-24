@@ -108,6 +108,8 @@ public final class AppsViewModel: ObservableObject {
         public var totalBytes: UInt64 { apps.reduce(0) { $0 + $1.totalSize } }
         public var needsAdmin: [InstalledApp] { checks.filter(\.needsAdmin).map(\.app) }
         public var running: [InstalledApp] { checks.filter(\.isRunning).map(\.app) }
+        var agentsToTurnOff: [StartupItem] { checks.flatMap(\.agentsToTurnOff) }
+        var daemons: [StartupItem] { checks.flatMap(\.daemons) }
         /// Apps whose associated files stay because another copy uses them.
         public var sharedData: [InstalledApp] {
             checks.filter { $0.sharedWith != nil || $0.app.sharedDataWith != nil }.map(\.app)
@@ -149,6 +151,12 @@ public final class AppsViewModel: ObservableObject {
         if !pending.needsAdmin.isEmpty {
             parts.append(loc.f("apps.confirmAdminFmt", Self.names(pending.needsAdmin)))
         }
+        if !pending.agentsToTurnOff.isEmpty {
+            parts.append(loc.f("apps.confirmAgentsFmt", Self.labels(pending.agentsToTurnOff)))
+        }
+        if !pending.daemons.isEmpty {
+            parts.append(loc.f("apps.confirmDaemonsFmt", Self.labels(pending.daemons)))
+        }
         if !pending.running.isEmpty {
             parts.append(loc.f("apps.confirmQuitFmt", Self.names(pending.running)))
         }
@@ -174,6 +182,10 @@ public final class AppsViewModel: ObservableObject {
         apps.map { "«\($0.name)»" }.joined(separator: ", ")
     }
 
+    private static func labels(_ jobs: [StartupItem]) -> String {
+        jobs.map(\.label).joined(separator: ", ")
+    }
+
     /// Runs the confirmed uninstall and reports it in one summary.
     public func confirmUninstall(_ pending: PendingUninstall) async {
         pendingUninstall = nil
@@ -186,7 +198,8 @@ public final class AppsViewModel: ObservableObject {
         let results = await appManager.uninstall(
             targets, adminPrompt: loc.f("apps.adminPromptFmt",
                               Self.names(pending.needsAdmin.isEmpty ? targets : pending.needsAdmin)),
-            selectedPossibleFiles: Set(pending.possibleToTrash.map(\.id)))
+            selectedPossibleFiles: Set(pending.possibleToTrash.map(\.id)),
+            confirmedAgents: pending.agentsToTurnOff)
 
         var removedApps: [InstalledApp] = []
         var freed: UInt64 = 0
@@ -196,6 +209,7 @@ public final class AppsViewModel: ObservableObject {
         var assocFailures: [URL] = []
         var assocObstacles: [URL: RemovalObstacle] = [:]
         var stillRunning: [InstalledApp] = []
+        var runningInBackground: [InstalledApp] = []
         var changedApps: [InstalledApp] = []
         var cancelled: [InstalledApp] = []
         var blocked = 0
@@ -210,7 +224,7 @@ public final class AppsViewModel: ObservableObject {
             } else if r.bundleChanged {
                 changedApps.append(r.app)
             } else if r.stillRunning {
-                stillRunning.append(r.app)
+                if r.runningInBackground { runningInBackground.append(r.app) } else { stillRunning.append(r.app) }
             } else if r.bundleBlocked {
                 blocked += 1
             } else if r.escalation == .cancelled {
@@ -251,6 +265,23 @@ public final class AppsViewModel: ObservableObject {
                 title: loc.f("apps.stillRunningFmt", Self.names(stillRunning)),
                 message: loc.s("apps.stillRunningHint"),
                 duration: 10
+            ))
+        }
+        if !runningInBackground.isEmpty {
+            ToastCenter.shared.show(Toast(
+                style: .warning,
+                title: loc.f("apps.backgroundRunningFmt", Self.names(runningInBackground)),
+                message: loc.s("apps.backgroundRunningHint"),
+                duration: 10
+            ))
+        }
+        let leftOff = results.flatMap(\.agentsLeftOff)
+        if !leftOff.isEmpty {
+            ToastCenter.shared.show(Toast(
+                style: .warning,
+                title: loc.f("apps.agentsLeftOffFmt", Self.labels(leftOff)),
+                message: loc.s("apps.agentsLeftOffHint"),
+                duration: 12
             ))
         }
         if !changedApps.isEmpty {

@@ -46,6 +46,9 @@ section into the GitHub release description. Both `v1.0.0` and `v1.0` match
   reach your files.
 - Large Files no longer lets you select virtual machine disks.
 - Orphans no longer lists jobs whose app is still installed.
+- Apps with background jobs can be uninstalled. Their agents are turned off
+  first and turned back on if the app stays. The confirmation names them and
+  any system services that stay registered.
 
 ## 0.9.7 — 2026-12-23
 

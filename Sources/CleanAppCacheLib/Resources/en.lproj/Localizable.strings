@@ -215,6 +215,10 @@
 "apps.uninstalledFmt" = "\"%@\" uninstalled";
 "apps.stillRunningFmt" = "Not removed — still open: %@";
 "apps.stillRunningHint" = "Quit it (it may be waiting for a document to be saved) and try again.";
+"apps.backgroundRunningFmt" = "Not removed — a background job is still running: %@";
+"apps.backgroundRunningHint" = "Turn off its background jobs in Startup and try again.";
+"apps.agentsLeftOffFmt" = "Background items stayed off: %@";
+"apps.agentsLeftOffHint" = "The app was not removed. Turn them back on in Startup.";
 "apps.adminCancelledFmt" = "Not removed: %@";
 "apps.adminCancelledHint" = "The administrator password was not entered, so nothing of these apps was deleted.";
 "apps.freedFmt" = "Estimated freed: %@";
@@ -238,6 +242,8 @@
 "apps.batchConfirmMsg" = "The apps and their associated files are deleted permanently, bypassing the Trash.";
 "apps.confirmAdminFmt" = "macOS will ask for an administrator password: your account cannot remove %@ on its own (installed by a package or the App Store).";
 "apps.confirmQuitFmt" = "Running apps are quit first: %@.";
+"apps.confirmAgentsFmt" = "These background items are turned off first: %@.";
+"apps.confirmDaemonsFmt" = "These system services stay registered: %@. Before uninstalling, turn off in Startup any that are still on. Afterwards, check Orphaned.";
 "apps.confirmSharedFmt" = "The settings and data of %@ stay: another copy of the app uses them.";
 "apps.adminPromptFmt" = "CleanAppCache wants to delete %@.";
 "apps.batchDoneFmt" = "Uninstalled %1$@ · approximately %2$@ freed";

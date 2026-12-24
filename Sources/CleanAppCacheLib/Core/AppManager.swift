@@ -746,11 +746,27 @@ public actor AppManager {
         /// Another installed copy with the same bundle id. Its settings,
         /// caches and containers are the same files, so they stay.
         public let sharedWith: URL?
+        /// launchd jobs whose program lies inside the bundle.
+        public let backgroundJobs: [StartupItem]
+
+        /// Turned off before the bundle is removed. An agent that is already
+        /// off stays as it is.
+        public var agentsToTurnOff: [StartupItem] {
+            backgroundJobs.filter { $0.scope != .daemon && $0.isEnabled }
+        }
+        /// Only reported: turning one off needs root.
+        public var daemons: [StartupItem] { backgroundJobs.filter { $0.scope == .daemon } }
     }
 
     public func check(_ apps: [InstalledApp]) async -> [UninstallCheck] {
+        await check(apps, jobs: BundleJobs())
+    }
+
+    /// Without `jobs`, launchd jobs are not looked up.
+    func check(_ apps: [InstalledApp], jobs: BundleJobs?) async -> [UninstallCheck] {
         let running = await Self.runningBundlePaths()
-        return apps.map { app in
+        var checks: [UninstallCheck] = []
+        for app in apps {
             let shared = Self.otherCopy(of: app)
             // The confirmation must announce every password prompt the
             // uninstall will raise, including one for root-owned data only.
@@ -760,13 +776,15 @@ public actor AppManager {
                         && Self.scriptOwnerMatches($0.url, bundleID: app.bundleIdentifier)
                         && RemovalCheck.deleteObstacle(at: $0.url) == .needsAdmin
                 })
-            return UninstallCheck(
+            checks.append(UninstallCheck(
                 app: app,
                 needsAdmin: needsAdmin,
                 isRunning: Self.hasRunningComponent(in: app.url, paths: running),
-                sharedWith: shared
-            )
+                sharedWith: shared,
+                backgroundJobs: await jobs?.find(in: app.url) ?? []
+            ))
         }
+        return checks
     }
 
     /// Outcome of uninstalling one app.
@@ -782,6 +800,12 @@ public actor AppManager {
         public var bundleChanged = false
         /// Still running after being asked to quit; nothing was deleted.
         public var stillRunning = false
+        /// What still runs is a process without an app to quit, such as a
+        /// launchd job or a command-line helper.
+        public var runningInBackground = false
+        /// Agents turned off for this uninstall that could not be turned back
+        /// on after the bundle stayed.
+        public var agentsLeftOff: [StartupItem] = []
         /// How the administrator step ended for this app, when it had one.
         public var escalation: EscalationOutcome?
         public var associatedRemoved = 0
@@ -805,6 +829,9 @@ public actor AppManager {
     /// The order is the safety property. Data removed first and a bundle that
     /// then refused left an installed app without its settings or documents.
     ///
+    /// - The agents in `confirmedAgents` that still run from inside a bundle
+    ///   are turned off first: `KeepAlive` restarts them, so the bundle would
+    ///   count as running forever. If the bundle stays, they are turned back on.
     /// - Running apps are asked to quit and given a few seconds; one that
     ///   stays open is skipped whole.
     /// - Bundles this account cannot remove, and any associated files that
@@ -814,33 +841,52 @@ public actor AppManager {
     /// - An app that shares its bundle id with another installed copy keeps
     ///   its associated files: they belong to both.
     public func uninstall(_ apps: [InstalledApp], adminPrompt: String,
-                          selectedPossibleFiles: Set<UUID> = []) async -> [UninstallResult] {
-        await uninstall(apps, adminPrompt: adminPrompt, selectedPossibleFiles: selectedPossibleFiles) { url in
-            let paths = Set(NSWorkspace.shared.runningApplications.compactMap {
-                $0.isTerminated ? nil : $0.bundleURL?.standardizedFileURL.path
-            })
-            if Self.hasRunningComponent(in: url, paths: paths) { return true }
-            return DeletionService.isBundleRunning(url)
+                          selectedPossibleFiles: Set<UUID> = [],
+                          confirmedAgents: [StartupItem] = []) async -> [UninstallResult] {
+        await uninstall(apps, adminPrompt: adminPrompt, selectedPossibleFiles: selectedPossibleFiles,
+                        confirmedAgents: confirmedAgents) { url in
+            Self.hasOpenApp(in: url) ? true : DeletionService.isBundleRunning(url)
         }
+    }
+
+    private nonisolated static func hasOpenApp(in bundle: URL) -> Bool {
+        hasRunningComponent(in: bundle, paths: Set(NSWorkspace.shared.runningApplications.compactMap {
+            $0.isTerminated ? nil : $0.bundleURL?.standardizedFileURL.path
+        }))
     }
 
     func uninstall(_ apps: [InstalledApp], adminPrompt: String,
                    selectedPossibleFiles: Set<UUID> = [],
+                   confirmedAgents: [StartupItem] = [],
+                   jobs: BundleJobs = BundleJobs(),
                    applicationRoots: [URL] = appRoots(includingSystem: true),
                    trashMover: @Sendable (URL) throws -> URL = { try TrashService.moveToTrash($0) },
                    bundleIsRunning: @Sendable (URL) -> Bool?) async -> [UninstallResult] {
         var results = apps.map(UninstallResult.init(app:))
         invalidateBundleIDCache()
-        let checks = await check(apps)
+        let checks = await check(apps, jobs: nil)
         let currentIDs = installedBundleIDs()
 
-        // 1. Quit what is running. A bundle removed under a running app is
-        //    rewritten by that app on quit: its settings and caches come back.
         for (index, app) in apps.enumerated() where app.removalIdentity?.matches(app.url) != true
             || Self.uninstallableBundleInfo(at: app.url) == nil {
             results[index].bundleChanged = true
             results[index].bundleObstacle = .changedSinceScan
         }
+
+        // 1. Turn off the agents, each read again right before: only a job the
+        //    user confirmed, unchanged and still on, may be touched.
+        var turnedOff: [Int: [StartupItem]] = [:]
+        for (index, app) in apps.enumerated() where !results[index].bundleChanged {
+            for agent in confirmedAgents where agent.scope != .daemon {
+                guard let now = await jobs.job(at: agent.plistURL, scope: agent.scope, in: app.url),
+                      now.isEnabled, now.label == agent.label, now.program == agent.program,
+                      await jobs.setEnabled(false, now) else { continue }
+                turnedOff[index, default: []].append(now)
+            }
+        }
+
+        //    Quit what is running. A bundle removed under a running app is
+        //    rewritten by that app on quit: its settings and caches come back.
         let toQuit = checks.enumerated().filter {
             $0.element.isRunning && !results[$0.offset].bundleChanged
         }.map(\.offset)
@@ -909,6 +955,7 @@ public actor AppManager {
             if bundle.deleted.isEmpty && bundle.alreadyGone.isEmpty {
                 if activity == true {
                     results[index].stillRunning = true
+                    results[index].runningInBackground = !Self.hasOpenApp(in: app.url)
                     continue
                 }
                 if app.removalIdentity?.matches(app.url) != true || Self.uninstallableBundleInfo(at: app.url) == nil {
@@ -978,6 +1025,7 @@ public actor AppManager {
                         results[index].freedBytes += measured[head] ?? 0
                     } else {
                         results[index].stillRunning = admin.running.contains(head)
+                        results[index].runningInBackground = results[index].stillRunning && !Self.hasOpenApp(in: head)
                         results[index].bundleChanged = admin.changed.contains(head)
                         results[index].bundleObstacle = admin.obstacles[head] ?? .needsAdmin
                         results[index].bundleBlocked = admin.refused.contains(head)
@@ -996,6 +1044,13 @@ public actor AppManager {
                         results[index].associatedObstacles[url] = admin.obstacles[url] ?? .other
                     }
                 }
+            }
+        }
+
+        for (index, agents) in turnedOff where !results[index].bundleRemoved {
+            for agent in agents where !(await jobs.setEnabled(true, agent)) {
+                Log.error("Could not turn \(agent.label) back on")
+                results[index].agentsLeftOff.append(agent)
             }
         }
 

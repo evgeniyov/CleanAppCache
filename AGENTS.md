@@ -215,7 +215,12 @@ C wrapper, a command assembled from pieces) is not detected, so review for it.
   Privacy clears Firefox history inside `places.sqlite`, which also holds
   the bookmarks. Removing local snapshots requires Full Disk Access and may
   be refused.
-- For single and batch uninstalls, `AppManager.uninstall(_:adminPrompt:)` first
+- `AppManager.check` lists the launchd jobs whose program lies inside the bundle
+  (`BundleJobs`). The uninstall first turns off the enabled agents the
+  confirmation named, reading each plist again right before, and turns exactly
+  those back on if the bundle stays. Daemons are only reported. Job plists are
+  never deleted here. Tests replace `BundleJobs`, so they never run `launchctl`.
+- For single and batch uninstalls, `AppManager.uninstall(_:adminPrompt:)` then
   asks running apps to quit. It skips any app still running and keeps all its
   files. It deletes each bundle first and deletes the associated files only
   after the bundle is gone. It uses one password for bundles and data that
