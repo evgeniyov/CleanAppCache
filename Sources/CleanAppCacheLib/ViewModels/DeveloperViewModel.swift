@@ -60,6 +60,7 @@ public final class DeveloperViewModel: ObservableObject {
     }
 
     public func toggle(_ item: DevJunkItem) {
+        guard !item.isInformationOnly else { return }
         if selected.contains(item.id) { selected.remove(item.id) }
         else { selected.insert(item.id) }
     }
@@ -74,7 +75,7 @@ public final class DeveloperViewModel: ObservableObject {
 
     public func clean() async {
         guard !isCleaning, !isLoading, !isScanningProjects else { return }
-        let toClean = items.filter { selected.contains($0.id) }
+        let toClean = items.filter { selected.contains($0.id) && !$0.isInformationOnly }
         guard !toClean.isEmpty else { return }
         isCleaning = true
         let (cleaned, failed, freed) = await manager.clean(items: toClean)

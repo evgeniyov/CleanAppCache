@@ -132,6 +132,10 @@ enum AppActivityGuard {
     static func developerProcesses(for url: URL) -> Set<String> {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let path = url.standardizedFileURL.path
+        if let modules = DevCleanManager.clangModuleCache,
+           path == URL(fileURLWithPath: modules).standardizedFileURL.path {
+            return ["Xcode", "xcodebuild", "swift", "swiftc", "swift-build", "swift-frontend", "clang", "clang++"]
+        }
         let relative = path.hasPrefix(home.path + "/") ? String(path.dropFirst(home.path.count + 1)) : ""
         if relative.hasPrefix("Library/Developer/") { return ["Xcode", "xcodebuild", "Simulator", "swift", "swift-frontend", "clang"] }
         if relative == ".m2/repository" || relative.hasPrefix(".gradle/") { return ["java", "gradle", "mvn"] }

@@ -149,7 +149,7 @@ public struct DeveloperView: View {
         Binding(
             get: { viewModel.selected.union(viewModel.selectedProjects) },
             set: { updated in
-                let cacheIDs = Set(viewModel.items.map(\.id))
+                let cacheIDs = Set(viewModel.items.filter { !$0.isInformationOnly }.map(\.id))
                 let projectIDs = Set(viewModel.projects.map(\.id))
                 viewModel.selected = updated.intersection(cacheIDs)
                 viewModel.selectedProjects = updated.intersection(projectIDs)

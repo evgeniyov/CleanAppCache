@@ -1279,3 +1279,8 @@
 "removal.inUseByFmt" = "Сейчас работает: %@. Завершите и повторите.";
 "removal.unverifiedFmt" = "Не удалось проверить: %@";
 "removal.unverifiedHint" = "Не удалось убедиться, что их никто не использует, поэтому они оставлены.";
+"dev.informationOnly" = "Только сведения";
+"dev.item.clangModules.title" = "Кэш модулей Clang";
+"dev.item.clangModules.detail" = "Готовые модули для сборок Swift и C — создаются заново при следующей сборке, она будет дольше";
+"dev.item.colima.title" = "Colima";
+"dev.item.colima.detail" = "Ваши контейнеры и тома; здесь не очищается. «docker system prune» удалит неиспользуемое, «colima delete» — всю машину";

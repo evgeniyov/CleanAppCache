@@ -44,7 +44,7 @@ final class DevCleanManagerTests: XCTestCase {
 
     func testNoCuratedLocationLiesInsideAnother() {
         let urls = DevCleanManager.definitions.map {
-            URL(fileURLWithPath: "/home").appendingPathComponent($0.relativePath)
+            $0.url(home: URL(fileURLWithPath: "/home"))
         }
         XCTAssertEqual(DevCleanManager.outermost(urls) { $0 }.count, urls.count)
         XCTAssertEqual(Set(DevCleanManager.definitions.map(\.id)).count,
@@ -74,7 +74,7 @@ final class DevCleanManagerTests: XCTestCase {
     func testOnlyRegenerableLocationsAreSafe() {
         let unsafe = Set(DevCleanManager.definitions.filter { !$0.safe }.map(\.id))
         XCTAssertEqual(unsafe, ["archives", "pubCache", "goModules", "simulatorDevices",
-                                "docker", "orbstack", "maven", "uv-cache"])
+                                "docker", "orbstack", "maven", "uv-cache", "colima"])
     }
 
     /// The names are interpolated keys, which the invariants script skips.
@@ -86,7 +86,9 @@ final class DevCleanManagerTests: XCTestCase {
                                        safe: definition.safe)
                 XCTAssertNotNil(strings[item.titleKey], "\(language): \(item.titleKey)")
                 XCTAssertNotNil(strings[item.detailKey], "\(language): \(item.detailKey)")
-                if !definition.safe {
+                if DevCleanManager.informationOnlyIDs.contains(definition.id) {
+                    XCTAssertNotNil(strings["dev.informationOnly"], language)
+                } else if !definition.safe {
                     XCTAssertNotNil(strings[item.lossKey], "\(language): \(item.lossKey)")
                 }
             }
@@ -114,6 +116,49 @@ final class DevCleanManagerTests: XCTestCase {
                 XCTAssertTrue(formatted.contains("BYTE_ESTIMATE"))
             }
         }
+    }
+
+    // MARK: - Information only and absolute locations
+
+    func testColimaCannotBeSelectedOrCleaned() async throws {
+        let folder = temp.appendingPathComponent("machine")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("disk".utf8).write(to: folder.appendingPathComponent("disk"))
+        let item = DevJunkItem(definitionID: "colima", url: folder, size: 4, safe: false)
+        let manager = DevCleanManager(isInUse: { _ in false }, uvIsInUse: { false },
+                                      uvCleaner: UvCacheCleaner(home: temp, environment: [:], discoverExecutable: false))
+
+        let result = await manager.clean(items: [item])
+
+        XCTAssertTrue(result.cleaned.isEmpty)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("disk").path))
+
+        await MainActor.run {
+            let model = DeveloperViewModel(manager: manager)
+            model.items = [item]
+            model.selectSafe()
+            model.toggle(item)
+            XCTAssertTrue(model.selected.isEmpty)
+        }
+    }
+
+    func testNoOtherRowReachesIntoColima() {
+        let home = URL(fileURLWithPath: "/Users/synthetic")
+        for path in [".colima", ".colima/_lima/_disks", ""] {
+            XCTAssertTrue(DevCleanManager.isInformationOnly(home.appendingPathComponent(path), home: home), path)
+        }
+        XCTAssertFalse(DevCleanManager.isInformationOnly(home.appendingPathComponent(".colima-notes"), home: home))
+    }
+
+    func testClangModuleCacheIsAnAbsoluteGuardedLocation() throws {
+        let path = try XCTUnwrap(DevCleanManager.clangModuleCache)
+        XCTAssertTrue(path.hasSuffix("/clang/ModuleCache"))
+        let definition = try XCTUnwrap(DevCleanManager.definitions.first { $0.id == "clangModules" })
+        let url = definition.url(home: temp)
+        XCTAssertEqual(url.path, path)
+        XCTAssertNil(PathGuard.reject(url))
+        XCTAssertTrue(AppActivityGuard.developerProcesses(for: url).isSuperset(of: ["clang", "swift-frontend", "Xcode"]))
     }
 
     // MARK: - Activity reports

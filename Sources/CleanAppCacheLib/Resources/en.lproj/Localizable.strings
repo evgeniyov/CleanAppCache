@@ -1278,3 +1278,8 @@
 "removal.inUseByFmt" = "Running now: %@. Quit it and try again.";
 "removal.unverifiedFmt" = "Could not check: %@";
 "removal.unverifiedHint" = "The app could not confirm that nothing is using them, so they were kept.";
+"dev.informationOnly" = "Information only";
+"dev.item.clangModules.title" = "Clang Module Cache";
+"dev.item.clangModules.detail" = "Compiled modules of Swift and C builds — rebuilt by the next build, which will be slower";
+"dev.item.colima.title" = "Colima";
+"dev.item.colima.detail" = "Your containers and volumes; not cleaned here. “docker system prune” clears unused data, “colima delete” removes the machine";

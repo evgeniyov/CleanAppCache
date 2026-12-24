@@ -36,6 +36,8 @@ public struct DevJunkItem: Identifiable, Sendable, Equatable, DevCleanable {
         removalIdentity = RemovalIdentity(at: url)
     }
 
+    /// Shown for its size only; `DevCleanManager` refuses to clean it.
+    var isInformationOnly: Bool { DevCleanManager.informationOnlyIDs.contains(definitionID) }
     var allowance: Set<PathGuard.Allowance> { definitionID == "derivedData" ? [.packageCheckouts] : [] }
 
     public var titleKey: String { Self.titleKey(definitionID) }
@@ -119,9 +121,32 @@ public actor DevCleanManager {
         /// Stable key: `DevJunkItem.definitionID`, and the middle of the
         /// item's localization keys. Renaming one orphans its strings.
         let id: String
-        let relativePath: String   // relative to the user's home directory
+        /// Relative to the user's home directory, or absolute with a leading "/".
+        let relativePath: String
         let safe: Bool
+
+        func url(home: URL) -> URL {
+            relativePath.hasPrefix("/") ? URL(fileURLWithPath: relativePath) : home.appendingPathComponent(relativePath)
+        }
     }
+
+    /// Rows that show a size and are never cleaned. Colima's folder is a live
+    /// virtual machine: only its own command removes it safely.
+    static let informationOnlyIDs: Set<String> = ["colima"]
+
+    /// Also matched by path, so no other row can reach into such a folder.
+    static func isInformationOnly(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        definitions.contains { informationOnlyIDs.contains($0.id) && overlaps(url, $0.url(home: home)) }
+    }
+
+    /// Compiled Clang modules shared by every Swift and C build of this
+    /// account. The folder's location is random per account, so macOS is asked.
+    static let clangModuleCache: String? = {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let length = confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count)
+        guard length > 1, length <= buffer.count, buffer[0] == CChar(UInt8(ascii: "/")) else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer)).appendingPathComponent("clang/ModuleCache").path
+    }()
 
     /// Curated, well-known developer cache and build-artifact locations. Each
     /// is deleted permanently through `DeletionService`, except uv, which
@@ -162,8 +187,9 @@ public actor DevCleanManager {
         // Sparse VM disk images: `du` reports the real on-disk usage, not the
         // huge apparent size. Deleting destroys every container and machine.
         .init(id: "docker", relativePath: "Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw", safe: false),
-        .init(id: "orbstack", relativePath: ".orbstack/data/data.img", safe: false)
-    ]
+        .init(id: "orbstack", relativePath: ".orbstack/data/data.img", safe: false),
+        .init(id: "colima", relativePath: ".colima", safe: false)
+    ] + (clangModuleCache.map { [Definition(id: "clangModules", relativePath: $0, safe: true)] } ?? [])
 
     private static let maxConcurrent = 6
 
@@ -174,7 +200,7 @@ public actor DevCleanManager {
         progress?(DevJunkItem.titleKey(UvCacheCleaner.definitionID))
         let uv = scanUvCache()
         let existing = Self.definitions.filter {
-            let url = home.appendingPathComponent($0.relativePath)
+            let url = $0.url(home: home)
             return $0.id != UvCacheCleaner.definitionID
                 && FileManager.default.fileExists(atPath: url.path)
                 && (uv.map { !Self.overlaps(url, $0.url) } ?? true)
@@ -186,12 +212,13 @@ public actor DevCleanManager {
             func addTask(_ def: Definition) {
                 group.addTask {
                     progress?(DevJunkItem.titleKey(def.id))
-                    let url = home.appendingPathComponent(def.relativePath)
+                    let url = def.url(home: home)
                     guard let identity = RemovalIdentity(at: url) else { return nil }
                     let size = Scanner.shared.calculateSize(at: url)
                     guard size > 0, identity.matches(url) else { return nil }
                     var item = DevJunkItem(definitionID: def.id, url: url, size: size, safe: def.safe)
                     item.removalIdentity = identity
+                    if item.isInformationOnly { item.cleanupUnavailableReasonKey = "dev.informationOnly" }
                     return item
                 }
             }
@@ -454,7 +481,12 @@ public actor DevCleanManager {
         let configurationUncertain = location.reasonKey == "dev.uv.configuration"
         var excludedObstacles: [URL: RemovalObstacle] = [:]
         var blockers: [URL: String] = [:]
+        let informationOnly = Set(items.compactMap { ($0 as? DevJunkItem)?.isInformationOnly == true ? $0.id : nil })
         let targets = outermost.filter { item in
+            if informationOnly.contains(item.id) || Self.isInformationOnly(item.url) {
+                excludedObstacles[item.url] = .other
+                return false
+            }
             if configurationUncertain || !isEligible(item.url)
                 || item.removalIdentity?.matches(item.url) != true {
                 excludedObstacles[item.url] = .changedSinceScan
