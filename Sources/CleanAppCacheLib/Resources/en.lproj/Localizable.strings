@@ -478,7 +478,7 @@
 "sec.updates.on" = "macOS checks for updates automatically.";
 "sec.updates.off" = "Automatic update checks are off.";
 "sec.updates.unknown" = "Couldn't read the update setting.";
-"sec.updates.fix" = "Enable automatic update checks to receive security fixes promptly.";
+"sec.updates.fix" = "Turn on automatic checks and security installs to receive fixes promptly.";
 "sec.screenlock.title" = "Password After Screen Saver / Sleep";
 "sec.screenlock.on" = "A password is required after sleep or screen saver.";
 "sec.screenlock.off" = "No password is required after sleep or screen saver.";
@@ -852,8 +852,8 @@
 "sec.autologin.todo" = "System Settings → Users & Groups → “Automatic login” → “Off”.";
 "sec.guest.risk" = "A guest session opens with no password, and file and printer sharing is visible from inside it. For a stranger it is a ready-made way into the network your Mac sits on.";
 "sec.guest.todo" = "System Settings → Users & Groups → “Guest User”: turn off login and access to shared folders.";
-"sec.updates.risk" = "Security updates close holes that are already public: one specially crafted page or file is enough to run someone else's code. With automatic checks off, you are the last to hear that a fix exists.";
-"sec.updates.todo" = "System Settings → General → Software Update: turn automatic checks back on. Installing usually takes about ten minutes and one restart.";
+"sec.updates.risk" = "Security updates close holes that are already public: one specially crafted page or file is enough to run someone else's code. With automatic checks or security installs off, that fix reaches you late.";
+"sec.updates.todo" = "System Settings → General → Software Update: turn on automatic checks and the automatic installation of security updates. Installing usually takes about ten minutes and one restart.";
 "sec.screenlock.risk" = "The display sleeps but the session stays open: a touch of the trackpad is enough to reach your mail, your messengers and your keychain. In an office or a café that is the price of a minute away from the desk.";
 "sec.screenlock.todo" = "System Settings → Lock Screen: “Require password after screen saver begins or display is turned off” → “Immediately”.";
 
@@ -1303,3 +1303,6 @@
 "history.source.privacy" = "Privacy";
 "history.source.snapshots" = "Snapshots";
 "outcome.snapshotsFmt" = "Deleted: %@";
+"sec.updates.securityOff" = "Security fixes are not installed automatically.";
+"sec.updates.manual.on" = "macOS checks for updates automatically; you install macOS updates yourself.";
+"sec.screenlock.delay.on" = "A password is required only %@ after sleep or screen saver.";

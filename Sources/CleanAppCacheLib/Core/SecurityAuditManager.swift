@@ -23,6 +23,8 @@ public struct SecurityCheck: Identifiable, Sendable {
     public let status: Status
     /// Optional System Settings deep link (`x-apple.systempreferences:…`).
     public let settingsURL: String?
+    /// A delay in seconds that fills the `%@` in the string at `detailKey`.
+    public var detailDelay: Int? = nil
 }
 
 // MARK: - Security audit manager
@@ -183,28 +185,52 @@ public actor SecurityAuditManager {
     }
 
     private func softwareUpdateCheck() -> SecurityCheck {
-        // `softwareupdate --schedule` first. The `AutomaticCheckEnabled` key
-        // is simply not written on current macOS — verified absent on macOS 27,
-        // where `defaults read` exits 1 — so relying on it alone reports
-        // "couldn't read the update setting" on every modern Mac while
-        // automatic checking is in fact switched on.
-        var status: SecurityCheck.Status = .unknown
-        if let sched = Self.run("/usr/sbin/softwareupdate", ["--schedule"])?.lowercased() {
-            if sched.contains("turned on") { status = .pass }
-            else if sched.contains("turned off") { status = .warn }
+        Self.updatesCheck(
+            schedule: Self.run("/usr/sbin/softwareupdate", ["--schedule"]),
+            propertyList: Self.run("/usr/bin/defaults",
+                                   ["export", "/Library/Preferences/com.apple.SoftwareUpdate", "-"])
+                .map { Data($0.utf8) })
+    }
+
+    nonisolated static func updatesCheck(schedule: String?, propertyList: Data?) -> SecurityCheck {
+        let preferences = propertyList.flatMap {
+            (try? PropertyListSerialization.propertyList(from: $0, options: [], format: nil)) as? [String: Any]
+        } ?? [:]
+        // macOS writes these keys only once they are changed or managed, so a
+        // missing key says nothing and must not read as "off".
+        func setting(_ key: String) -> Bool? {
+            guard let number = preferences[key] as? NSNumber else { return nil }
+            return number == 1 ? true : number == 0 ? false : nil
         }
-        if status == .unknown {
-            let out = Self.run("/usr/bin/defaults",
-                               ["read", "/Library/Preferences/com.apple.SoftwareUpdate", "AutomaticCheckEnabled"])?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if out == "1" { status = .pass }
-            else if out == "0" { status = .warn }
+
+        // `softwareupdate --schedule` first. The `AutomaticCheckEnabled` key
+        // is simply not written on current macOS — verified absent on macOS 27 —
+        // so relying on it alone reports "couldn't read the update setting" on
+        // every modern Mac while automatic checking is in fact switched on.
+        let answer = schedule?.lowercased() ?? ""
+        let checks = answer.contains("turned on") ? true
+            : answer.contains("turned off") ? false : setting("AutomaticCheckEnabled")
+        let securityInstallOff = setting("CriticalUpdateInstall") == false || setting("ConfigDataInstall") == false
+
+        let status: SecurityCheck.Status
+        let detailKey: String
+        if checks == false {
+            (status, detailKey) = (.warn, "sec.updates.off")
+        } else if securityInstallOff {
+            (status, detailKey) = (.warn, "sec.updates.securityOff")
+        } else if checks == nil {
+            (status, detailKey) = (.unknown, "sec.updates.unknown")
+        } else if setting("AutomaticallyInstallMacOSUpdates") == false {
+            // Installing macOS updates by hand is a reasonable choice, so it is
+            // stated without a penalty.
+            (status, detailKey) = (.pass, "sec.updates.manual.on")
+        } else {
+            (status, detailKey) = (.pass, "sec.updates.on")
         }
         return SecurityCheck(
             id: "updates", icon: "arrow.triangle.2.circlepath",
             titleKey: "sec.updates.title",
-            detailKey: status == .pass ? "sec.updates.on" :
-                       status == .warn ? "sec.updates.off" : "sec.updates.unknown",
+            detailKey: detailKey,
             fixHintKey: status == .warn ? "sec.updates.fix" : nil,
             status: status,
             // The extension ID opens this pane on macOS 13 and later.
@@ -213,35 +239,52 @@ public actor SecurityAuditManager {
     }
 
     private func screenLockCheck() -> SecurityCheck {
-        // `sysadminctl -screenLock status` is the supported query on current
-        // macOS, and it reports on stderr — hence `mergeStderr`. It prints
-        // "screenLock delay is <n> seconds"/"immediate" when a password is
-        // required and "screenLock is off" when it is not.
-        //
         // The old `com.apple.screensaver askForPassword` read is kept only as a
         // fallback for older systems: the key is absent on macOS 27 (verified),
         // so on its own this check answered "unknown" on every modern Mac.
+        Self.screenLockCheck(
+            lockStatus: Self.run("/usr/sbin/sysadminctl", ["-screenLock", "status"], mergeStderr: true),
+            askForPassword: Self.run("/usr/bin/defaults", ["read", "com.apple.screensaver", "askForPassword"]))
+    }
+
+    /// The longest delay that still passes. Up to here it is a grace period for
+    /// someone who has just let the screen go dark; beyond it the Mac is open
+    /// to whoever walks by.
+    nonisolated static let longestLockDelay = 300
+
+    /// `sysadminctl -screenLock status` is the supported query on current
+    /// macOS, and it reports on stderr. It prints "screenLock delay is
+    /// immediate" or "screenLock delay is <n> seconds" when a password is
+    /// required and "screenLock is off" when it is not.
+    nonisolated static func screenLockCheck(lockStatus: String?, askForPassword: String?) -> SecurityCheck {
+        let answer = lockStatus?.lowercased() ?? ""
         var status: SecurityCheck.Status = .unknown
-        if let lock = Self.run("/usr/sbin/sysadminctl", ["-screenLock", "status"],
-                               mergeStderr: true)?.lowercased() {
-            if lock.contains("screenlock is off") { status = .warn }
-            else if lock.contains("screenlock delay is") { status = .pass }
-        }
-        if status == .unknown {
-            let out = Self.run("/usr/bin/defaults",
-                               ["read", "com.apple.screensaver", "askForPassword"])?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if out == "1" { status = .pass }
-            else if out == "0" { status = .warn }
+        var delay: Int?
+        if answer.contains("screenlock is off") {
+            status = .warn
+        } else if let range = answer.range(of: "screenlock delay is ") {
+            let value = answer[range.upperBound...]
+            if value.hasPrefix("immediate") {
+                status = .pass
+            } else if let seconds = Int(value.prefix { $0.isNumber }) {
+                status = seconds <= longestLockDelay ? .pass : .warn
+                if seconds > 0 { delay = seconds }
+            }
+        } else if askForPassword == "1" {
+            status = .pass
+        } else if askForPassword == "0" {
+            status = .warn
         }
         return SecurityCheck(
             id: "screenlock", icon: "lock.display",
             titleKey: "sec.screenlock.title",
-            detailKey: status == .pass ? "sec.screenlock.on" :
+            detailKey: delay != nil ? "sec.screenlock.delay.on" :
+                       status == .pass ? "sec.screenlock.on" :
                        status == .warn ? "sec.screenlock.off" : "sec.screenlock.unknown",
             fixHintKey: status == .warn ? "sec.screenlock.fix" : nil,
             status: status,
-            settingsURL: "x-apple.systempreferences:com.apple.preference.security?General"
+            settingsURL: "x-apple.systempreferences:com.apple.preference.security?General",
+            detailDelay: delay
         )
     }
 

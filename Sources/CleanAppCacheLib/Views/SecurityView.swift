@@ -423,7 +423,21 @@ public struct SecurityView: View {
         if check.status == .unknown, !check.detailKey.hasSuffix(".unknown") {
             return loc.s("security.unknownReason")
         }
+        if let delay = check.detailDelay {
+            return loc.f(check.detailKey, delayText(delay))
+        }
         return loc.s(check.detailKey)
+    }
+
+    /// "15 min" / "15 мин", in the app's language rather than the system's.
+    private func delayText(_ seconds: Int) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = loc.locale
+        let formatter = DateComponentsFormatter()
+        formatter.calendar = calendar
+        formatter.unitsStyle = .short
+        formatter.allowedUnits = [.hour, .minute, .second]
+        return formatter.string(from: TimeInterval(seconds)) ?? Fmt.none
     }
 }
 
