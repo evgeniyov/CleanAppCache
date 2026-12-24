@@ -228,6 +228,24 @@ final class ScanSizingTests: XCTestCase {
         XCTAssertNil(vm.scanOutcome)
     }
 
+    func testLargeFilesSkipsRefusedTreesOnlyForTheWholeDisk() {
+        let disk = LargeFilesViewModel.findArguments(root: URL(fileURLWithPath: "/"), minBytes: 1)
+        XCTAssertTrue(disk.contains("/system"))
+        XCTAssertTrue(disk.contains("/private/var/db"))
+        XCTAssertFalse(disk.contains("/users"))
+        XCTAssertFalse(LargeFilesViewModel.findArguments(root: root, minBytes: 1).contains("/system"))
+        XCTAssertGreaterThan(LargeFilesViewModel.timeLimit(root: URL(fileURLWithPath: "/")),
+                             LargeFilesViewModel.timeLimit(root: root))
+    }
+
+    func testLargeFilesCountsProtectedMatchesWithoutListingThem() async throws {
+        let visible = try payload(in: root)
+        try payload(in: try folder("project/.git/objects"))
+        let result = await LargeFilesViewModel.scanForLargeFiles(root: root, minBytes: 1)
+        XCTAssertEqual(result.files.map(\.url), [visible])
+        XCTAssertEqual(result.refused, 1)
+    }
+
     func testLargeFilesTimeoutWithNoMatchesIsPartial() async throws {
         let command = try executable("waiting-find", body: "exec /bin/sleep 30")
         let result = await LargeFilesViewModel.scanForLargeFiles(root: root, minBytes: 1,

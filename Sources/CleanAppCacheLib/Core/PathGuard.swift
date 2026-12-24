@@ -453,7 +453,7 @@ public enum PathGuard {
     /// the equivalent of `/usr/local` (covered by `/usr`): removing anything in
     /// them breaks installed tools, and `/opt/homebrew/var` holds live database
     /// files that a move to the Trash corrupts.
-    private static let systemPrefixes: [String] = [
+    static let systemPrefixes: [String] = [
         "/system",
         "/usr",
         "/bin",

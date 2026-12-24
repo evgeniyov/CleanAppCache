@@ -50,6 +50,30 @@ final class LargeFileRevalidationTests: XCTestCase {
         XCTAssertEqual(history.records.first?.itemCount, 1)
     }
 
+    func testVirtualMachineDisksAreListedButNeverSelectedOrTrashed() async throws {
+        func file(_ path: String) -> LargeFile {
+            LargeFile(url: URL(fileURLWithPath: path), size: 1, modified: nil, accessed: nil, isDeletable: true)
+        }
+        let disks = ["/h/.colima/_lima/_disks/colima/datadisk", "/h/.colima/_lima/colima/disk", "/h/.lima/vm/diffdisk",
+                     "/h/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw", "/h/.orbstack/data/data.img",
+                     "/h/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data/data.img.raw"].map(file)
+        let ordinary = ["/h/disk", "/h/Downloads/data.img", "/h/.lima/vm/notes"].map(file)
+        XCTAssertEqual(disks.filter(\.isVirtualMachineDisk).count, disks.count)
+        XCTAssertFalse(ordinary.contains(where: \.isVirtualMachineDisk))
+        XCTAssertEqual(disks[0].kind, .diskImage)
+
+        let vm = LargeFilesViewModel(trash: { _, _ in
+            XCTFail("a virtual machine disk must never reach the Trash")
+            return .init(trashed: [], failed: [], freedBytes: 0)
+        }, history: CleanupHistory(directory: try scratch()))
+        vm.files = disks
+        disks.forEach(vm.toggle)
+        XCTAssertTrue(vm.selected.isEmpty)
+        vm.selected = Set(disks.map(\.id))
+        await vm.deleteSelected()
+        XCTAssertEqual(vm.files.count, disks.count)
+    }
+
     func testFinderHandoffRefusesFileChangedAfterInitialAttempt() async throws {
         let root = try scratch()
         let file = try scannedFile("selected", in: root)

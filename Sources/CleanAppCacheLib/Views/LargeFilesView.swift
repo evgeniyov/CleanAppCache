@@ -186,6 +186,10 @@ public struct LargeFilesView: View {
                     TableFootnoteRow(text: notice.message)
                 }
                 content
+                Text(exclusionNote)
+                    .font(Typo.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if viewModel.selectedCount > 0 {
                 bottomBar
@@ -295,6 +299,17 @@ public struct LargeFilesView: View {
         return loc.s(viewModel.searchScope == .home ? "large.scope.home" : "large.scope.disk")
     }
 
+    /// What the search leaves out. It stays under every state, because an
+    /// empty result would otherwise claim more than was searched.
+    private var exclusionNote: String {
+        var parts = [loc.s(viewModel.searchRoot.path == "/" ? "large.excluded.disk" : "large.excluded.folder"),
+                     loc.s("large.excluded.cloudTip")]
+        if viewModel.refusedCount > 0 {
+            parts.append(loc.f("large.excluded.refusedFmt", Fmt.plural("plural.files", viewModel.refusedCount)))
+        }
+        return parts.joined(separator: " ")
+    }
+
     private var hasResults: Bool {
         viewModel.hasScanned && !viewModel.isScanning && !viewModel.files.isEmpty
     }
@@ -305,7 +320,7 @@ public struct LargeFilesView: View {
     /// order the screen shows; the three column filters narrow it without reordering it.
     private var visible: [LargeFile] {
         viewModel.filteredFiles.filter { file in
-            (kindFilter == nil || FileKind.of(file.name) == kindFilter)
+            (kindFilter == nil || file.kind == kindFilter)
                 && ageFilter.admits(file.modified)
                 && file.size >= sizeFilter.minimumBytes
         }
@@ -494,14 +509,15 @@ public struct LargeFilesView: View {
     }
 
     private func row(_ file: LargeFile, spec: TableSpec) -> some View {
-        let kind = FileKind.of(file.name)
+        let kind = file.kind
         let isOn = viewModel.selected.contains(file.id)
         // Whether this process could actually move the file to the Trash. `find`
         // over the whole disk returns root-owned files the user cannot delete;
         // without this they look identical to their own documents and simply fail
         // at deletion time. The scanner answers this once; asking `FileManager`
         // here would put a syscall on the main thread per visible row per re-render.
-        let blocked = !file.isDeletable
+        let isMachineDisk = file.isVirtualMachineDisk
+        let blocked = !file.isDeletable || isMachineDisk
 
         return TableRow(spec: spec,
                         height: Metric.rowDetailed,
@@ -509,7 +525,7 @@ public struct LargeFilesView: View {
                         // Describes what activating *this row* does: a blocked row
                         // cannot be collected for deletion.
                         accessibility: blocked
-                            ? loc.f("large.a11y.reveal", file.name)
+                            ? (isMachineDisk ? loc.s("large.vmDisk") + ", " : "") + loc.f("large.a11y.reveal", file.name)
                             : loc.f("large.a11y.select", file.name),
                         action: {
                             if blocked {
@@ -523,11 +539,18 @@ public struct LargeFilesView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 // 13pt regular. The name is data, not a heading.
-                Text(file.name)
-                    .font(Typo.body)
-                    .foregroundStyle(Palette.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 8) {
+                    Text(file.name)
+                        .font(Typo.body)
+                        .foregroundStyle(Palette.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isMachineDisk {
+                        Text(loc.s("large.vmDisk")).riskLabel(Palette.warningText)
+                            .layoutPriority(1)
+                            .help(loc.s("large.vmDiskHelp"))
+                    }
+                }
                 Text(file.path)
                     .font(Typo.numeric(11, weight: .regular))
                     .foregroundStyle(Palette.textTertiary)

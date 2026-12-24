@@ -27,6 +27,23 @@ public struct LargeFile: Identifiable, Sendable {
 
     public var name: String { url.lastPathComponent }
     public var path: String { url.path }
+    var kind: FileKind { isVirtualMachineDisk ? .diskImage : FileKind.of(name) }
+
+    /// A disk that holds every container and volume of Docker, OrbStack, Lima
+    /// or Colima. It is listed because of its size, but never selectable: the
+    /// file name says nothing about what deleting it destroys. `PathGuard`
+    /// does not refuse these, because the Developer screen cleans them.
+    var isVirtualMachineDisk: Bool {
+        let parts = url.pathComponents.map { $0.lowercased() }
+        guard let name = parts.last else { return false }
+        if name == "docker.raw" || name == "docker.qcow2" { return true }
+        let folders = parts.dropLast()
+        if name.hasPrefix("data.img") {
+            return folders.contains { $0 == ".orbstack" || $0.hasSuffix(".dev.orbstack") }
+        }
+        return ["disk", "basedisk", "diffdisk", "datadisk"].contains(name)
+            && folders.contains { $0 == ".lima" || $0 == "_lima" }
+    }
     public var formattedSize: String {
         Fmt.bytes(Int64(size))
     }
@@ -111,6 +128,8 @@ public final class LargeFilesViewModel: ObservableObject {
     /// Whether the user has run a scan yet (drives the idle vs. empty state).
     @Published public var hasScanned = false
     @Published private(set) var scanOutcome: ScanOutcome?
+    /// Large files the scan met but does not list, because `PathGuard` refuses them.
+    @Published private(set) var refusedCount = 0
     private(set) var lastScanDate: Date?
 
     enum ScanOutcome: Equatable, Sendable {
@@ -165,6 +184,7 @@ public final class LargeFilesViewModel: ObservableObject {
         selected = []
         hasScanned = false
         scanOutcome = nil
+        refusedCount = 0
         lastScanDate = nil
         filterCache = nil
     }
@@ -234,14 +254,14 @@ public final class LargeFilesViewModel: ObservableObject {
     }
 
     public func toggle(_ file: LargeFile) {
-        guard !isDeleting else { return }
+        guard !isDeleting, !file.isVirtualMachineDisk else { return }
         if selected.contains(file.id) { selected.remove(file.id) }
         else { selected.insert(file.id) }
     }
 
     public func deleteSelected() async {
         guard !isDeleting, !isScanning else { return }
-        let toDelete = files.filter { selected.contains($0.id) }
+        let toDelete = files.filter { selected.contains($0.id) && !$0.isVirtualMachineDisk }
         guard !toDelete.isEmpty else { return }
         isDeleting = true
         defer { isDeleting = false }
@@ -289,7 +309,7 @@ public final class LargeFilesViewModel: ObservableObject {
 
     private var scanGeneration = UUID()
     private var scanTask: Task<Void, Never>?
-    private var findTask: Task<(files: [LargeFile], outcome: ScanOutcome), Never>?
+    private var findTask: Task<(files: [LargeFile], outcome: ScanOutcome, refused: Int), Never>?
 
     public func startScan() {
         guard !isDeleting else { return }
@@ -302,6 +322,7 @@ public final class LargeFilesViewModel: ObservableObject {
         isScanning = true
         hasScanned = true
         scanOutcome = nil
+        refusedCount = 0
         lastScanDate = nil
         files = []
         selected = []
@@ -312,8 +333,8 @@ public final class LargeFilesViewModel: ObservableObject {
         let checkFullDiskAccess = customSearchFolder == nil
 
         // `find` blocks on a pipe read; run it off the main actor or the whole
-        // UI freezes for as long as the scan takes (up to the 60 s watchdog
-        // when scanning the entire disk). The detached task is held onto
+        // UI freezes for as long as the scan takes (up to the watchdog's
+        // `timeLimit`). The detached task is held onto
         // explicitly: it is *not* a child of `scanTask`, so cancelling the
         // parent alone would never reach it.
         let work = Task.detached(priority: .userInitiated) { [weak self] in
@@ -332,6 +353,7 @@ public final class LargeFilesViewModel: ObservableObject {
             self.files = found.files
             self.lastScanDate = Date()
             self.scanOutcome = found.outcome
+            self.refusedCount = found.refused
             self.isScanning = false
             self.findTask = nil
             self.scanTask = nil
@@ -352,13 +374,27 @@ public final class LargeFilesViewModel: ObservableObject {
         currentScanPath = ""
     }
 
+    /// The whole disk takes minutes even without the system trees; a home
+    /// folder does not. Cancel stops either at once.
+    nonisolated static func timeLimit(root: URL) -> TimeInterval {
+        root.path == "/" ? 300 : 60
+    }
+
     nonisolated static func findArguments(root: URL, minBytes: UInt64) -> [String] {
         // Prune before testing size so inaccessible, excluded trees never get walked.
         let excluded = ["*/.Trash", "*/.Spotlight*", "*/.fseventsd", "*/.DocumentRevisions*",
                         "*/Library/Mobile Documents", "*/Library/CloudStorage", "*/Backups.backupdb",
                         "*/.MobileBackups"]
-        let exclusions = excluded.enumerated().flatMap { index, pattern in
+        var exclusions = excluded.enumerated().flatMap { index, pattern in
             index == 0 ? ["-path", pattern] : ["-o", "-path", pattern]
+        }
+        if root.path == "/" {
+            // `PathGuard` refuses everything in these trees, so walking them
+            // spends the time limit on rows that never appear. `/system` also
+            // covers `/System/Volumes/Data`, which has the same device number
+            // as `/`: `-xdev` enters it and walks all user data twice.
+            // `-ipath`, because the guard's list is lowercase.
+            exclusions += PathGuard.systemPrefixes.flatMap { ["-o", "-ipath", $0] }
         }
         return [
             root.path,
@@ -383,14 +419,14 @@ public final class LargeFilesViewModel: ObservableObject {
     nonisolated static func scanForLargeFiles(
         root: URL, minBytes: UInt64, checkFullDiskAccess: Bool = false,
         findExecutable: URL = URL(fileURLWithPath: "/usr/bin/find"),
-        statLimit: Int = largeFileStatLimit, timeout: TimeInterval = 60,
+        statLimit: Int = largeFileStatLimit, timeout: TimeInterval? = nil,
         progress: (@Sendable (String) -> Void)? = nil
-    ) async -> (files: [LargeFile], outcome: ScanOutcome) {
-        guard !Task.isCancelled else { return ([], .limited) }
+    ) async -> (files: [LargeFile], outcome: ScanOutcome, refused: Int) {
+        guard !Task.isCancelled else { return ([], .limited, 0) }
         let fm = FileManager.default
         guard fm.isReadableFile(atPath: root.path) else {
             let code = fm.fileExists(atPath: root.path) ? "EACCES" : "ENOENT"
-            return ([], .failure(path: root.path, code: code))
+            return ([], .failure(path: root.path, code: code), 0)
         }
         let process = Process()
         process.executableURL = findExecutable
@@ -400,11 +436,11 @@ public final class LargeFilesViewModel: ObservableObject {
         process.standardError = FileHandle.nullDevice
 
         do { try process.run() }
-        catch { return ([], .failure(path: findExecutable.path, code: String((error as NSError).code))) }
+        catch { return ([], .failure(path: findExecutable.path, code: String((error as NSError).code)), 0) }
         let watchdog = DispatchWorkItem {
             if process.isRunning { process.terminate() }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+        DispatchQueue.global().asyncAfter(deadline: .now() + (timeout ?? timeLimit(root: root)), execute: watchdog)
         defer { watchdog.cancel() }
 
         // Termination closes the write end and wakes a blocked read, including
@@ -415,6 +451,7 @@ public final class LargeFilesViewModel: ObservableObject {
             var pending = Data()
             var count = 0
             var unreadable = false
+            var refused = 0
             var lastProgress: UInt64 = 0
 
             func inspect(_ filePath: String) {
@@ -427,8 +464,11 @@ public final class LargeFilesViewModel: ObservableObject {
                 // Offer only what the delete path accepts. PathGuard refuses
                 // repository objects, VM disks, media-library internals and
                 // installed software; listing them invites a delete that fails.
-                guard PathGuard.reject(url) == nil,
-                      let snapshot = FileSnapshot(at: url), snapshot.isRegularFile else { return }
+                guard let snapshot = FileSnapshot(at: url), snapshot.isRegularFile else { return }
+                guard PathGuard.reject(url) == nil else {
+                    if snapshot.allocatedBytes >= minBytes { refused += 1 }
+                    return
+                }
                 // Allocated size, the space deleting the file gives back: a
                 // sparse disk image (`Docker.raw`) is tens of gigabytes by
                 // length and a fraction of that on disk.
@@ -478,7 +518,7 @@ public final class LargeFilesViewModel: ObservableObject {
             }
             process.waitUntilExit()
             watchdog.cancel()
-            guard !Task.isCancelled else { return ([], .limited) }
+            guard !Task.isCancelled else { return ([], .limited, 0) }
 
             let ranked = files.sorted { $0.size > $1.size }.prefix(largeFileResultLimit).compactMap { file -> LargeFile? in
                 guard let snapshot = file.snapshot, snapshot.matches(file.url) else { return nil }
@@ -486,14 +526,14 @@ public final class LargeFilesViewModel: ObservableObject {
                                  modified: file.modified, accessed: file.accessed,
                                  isDeletable: fm.isDeletableFile(atPath: file.path), snapshot: snapshot)
             }
-            if limited || process.terminationReason == .uncaughtSignal { return (ranked, .limited) }
+            if limited || process.terminationReason == .uncaughtSignal { return (ranked, .limited, refused) }
             if unreadable || !pending.isEmpty || process.terminationStatus != 0 {
                 if ranked.isEmpty, checkFullDiskAccess, !FullDiskAccess.isGranted() {
-                    return ([], .noAccess)
+                    return ([], .noAccess, refused)
                 }
-                return (ranked, .unreadable)
+                return (ranked, .unreadable, refused)
             }
-            return (ranked, .complete)
+            return (ranked, .complete, refused)
         } onCancel: {
             if process.isRunning { process.terminate() }
         }

@@ -65,23 +65,33 @@ public struct DuplicatesView: View {
         if scopeAccess != .ok, viewModel.result == nil, !viewModel.isScanning {
             blocked
         } else {
-            ScanResultView(
-                config: config,
-                items: items,
-                hasScanned: viewModel.result != nil,
-                isScanning: viewModel.isScanning,
-                // `DuplicateFinder` reports a running file count, never a
-                // fraction of the work, so the bar has nothing to advance on.
-                scanProgress: 0,
-                scanDetail: viewModel.currentPath,
-                selection: $selection,
-                sizeFilter: $sizeFilter,
-                onScan: { viewModel.startScan() },
-                onApply: { showConfirm = true },
-                onCancel: { viewModel.cancelScan() },
-                parameters: AnyView(scanParameters),
-                skipped: viewModel.result?.skipped ?? ScanSkipSummary()
-            )
+            VStack(spacing: 0) {
+                ScanResultView(
+                    config: config,
+                    items: items,
+                    hasScanned: viewModel.result != nil,
+                    isScanning: viewModel.isScanning,
+                    // `DuplicateFinder` reports a running file count, never a
+                    // fraction of the work, so the bar has nothing to advance on.
+                    scanProgress: 0,
+                    scanDetail: viewModel.currentPath,
+                    selection: $selection,
+                    sizeFilter: $sizeFilter,
+                    onScan: { viewModel.startScan() },
+                    onApply: { showConfirm = true },
+                    onCancel: { viewModel.cancelScan() },
+                    parameters: AnyView(scanParameters),
+                    skipped: viewModel.result?.skipped ?? ScanSkipSummary()
+                )
+                // Stays under every state: "no duplicates" covers only what was searched.
+                Text(loc.s("dup.excluded"))
+                    .font(Typo.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metric.gutter)
+                    .padding(.vertical, 8)
+            }
         }
     }
 
