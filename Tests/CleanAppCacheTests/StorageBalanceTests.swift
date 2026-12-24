@@ -37,9 +37,10 @@ final class StorageBalanceTests: XCTestCase {
         XCTAssertFalse(model.isLoadingDetail); XCTAssertFalse(model.isSizingDetail)
     }
 
-    func testHiddenModelCacheIsVisibleWhilePrivateHistoryNeverGetsEnumerated() async throws {
+    func testHiddenFoldersAreBrowsableWhileCredentialStoresNeverGetEnumerated() async throws {
         let home = try folder("Users/me"), docs = try folder("Users/me/Documents")
-        let cache = try folder("Users/me/.cache/models"), secrets = try folder("Users/me/.codex/sessions")
+        let cache = try folder("Users/me/.cache/models"), secrets = try folder("Users/me/.ssh/keys")
+        let sessions = try folder("Users/me/.codex/sessions")
         try Data(repeating: 65, count: 8192).write(to: cache.appendingPathComponent("model"))
         let reads = BalanceReads()
         let explorer = StorageExplorer(home: home, roots: [home], excluded: [docs], volumes: [scratch], readDirectory: { url in
@@ -48,12 +49,16 @@ final class StorageBalanceTests: XCTestCase {
         })
         let listing = explorer.listing(path: "", unassigned: true)
         XCTAssertTrue(listing.items.contains { $0.path == cache.deletingLastPathComponent().path })
-        XCTAssertEqual(listing.items.first { $0.name == ".codex" }?.unavailableReason, "detail.privateMetadata")
+        XCTAssertEqual(listing.items.first { $0.name == ".ssh" }?.unavailableReason, "detail.privateMetadata")
         var measured: [StorageItemDetail] = []
         for await value in explorer.stream(listing.items, unassigned: true) { measured.append(value) }
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(measured.first { $0.name == ".cache" }).size, 8192)
         XCTAssertFalse(reads.paths().contains { $0.hasPrefix(secrets.deletingLastPathComponent().path) })
         XCTAssertEqual(explorer.listing(path: secrets.path, unassigned: false).errorKey, "detail.privateMetadata")
+        let codex = explorer.listing(path: sessions.deletingLastPathComponent().path, unassigned: false)
+        XCTAssertNil(codex.errorKey)
+        XCTAssertEqual(codex.items.map(\.name), ["sessions"])
+        XCTAssertNil(codex.items.first?.unavailableReason)
     }
 
     func testPartialSnapshotSurvivesClosingReopeningAndExplicitRefreshRetries() async throws {

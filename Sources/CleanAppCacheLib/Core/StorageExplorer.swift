@@ -115,8 +115,9 @@ struct StorageExplorer: Sendable {
         excluded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
-    /// Credential stores and private conversation histories remain metadata-only.
-    /// Hidden build/model caches can be explored without opening these stores.
+    /// Credential stores and mail or message databases remain metadata-only.
+    /// Other hidden folders can be explored: a listing shows names and sizes
+    /// and never opens a file.
     private func isPrivate(_ path: String) -> Bool {
         func logicalPath(_ path: String) -> String {
             let dataPath = StorageStartupVolume.dataPath
@@ -125,7 +126,7 @@ struct StorageExplorer: Sendable {
         let logical = logicalPath(path)
         let homePath = logicalPath(home.path)
         let relative = logical.hasPrefix(homePath + "/") ? String(logical.dropFirst(homePath.count + 1)).lowercased() : ""
-        return [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".codex", ".config/gcloud",
+        return [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".config/gcloud",
                 "library/keychains", "library/mail", "library/messages"].contains {
             relative == $0 || relative.hasPrefix($0 + "/")
         }
