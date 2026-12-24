@@ -299,4 +299,20 @@ final class OrphanRevalidationTests: XCTestCase {
         try Data("edited".utf8).write(to: item.url)
         XCTAssertNil(item.refreshedAfterRestore())
     }
+
+    func testScanListsOnlyJobsThatRemovalWouldAccept() throws {
+        let url = try job(owner: "org.owner.product").url
+        func scanned(_ inventory: AppManager.InstalledInventory? = nil, installed: Set<String> = []) -> OrphanItem? {
+            OrphanScanner.orphanedJob(url: url, scope: .daemon, inventory: inventory ?? empty,
+                                      applicationExists: { installed.contains($0) })
+        }
+        XCTAssertEqual(scanned()?.uncertain, false)
+        XCTAssertNil(scanned(.init(bundleIDs: ["org.owner.product"], names: [], vendors: [])))
+        XCTAssertNil(scanned(installed: ["org.owner.product"]))
+        XCTAssertNil(scanned(.init(bundleIDs: ["com.acmetest.removed"], names: [], vendors: [])))
+        let vendorOnly = AppManager.InstalledInventory(bundleIDs: [], names: [], vendors: ["acmetest"])
+        let uncertain = try XCTUnwrap(scanned(vendorOnly))
+        XCTAssertTrue(uncertain.uncertain)
+        XCTAssertTrue(valid(uncertain, inventory: vendorOnly))
+    }
 }

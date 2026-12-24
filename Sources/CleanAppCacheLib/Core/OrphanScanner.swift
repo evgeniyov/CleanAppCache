@@ -86,15 +86,7 @@ public actor OrphanScanner {
             guard let contents = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
             else { continue }
             for url in contents where url.pathExtension == "plist" {
-                guard var item = Self.classifyPlist(url: url, scope: scope) else { continue }
-                // The program is gone, but a vendor with an app still
-                // installed may put it back (Zoom reinstalls its daemon on
-                // demand); the job is then not the remains of anything.
-                if let vendor = AppManager.vendorToken(of: item.label.lowercased()),
-                   inventory.vendors.contains(vendor) {
-                    item.uncertain = true
-                }
-                items.append(item)
+                if let item = Self.orphanedJob(url: url, scope: scope, inventory: inventory) { items.append(item) }
             }
         }
 
@@ -117,6 +109,24 @@ public actor OrphanScanner {
     }
 
     // MARK: Classification
+
+    /// A job whose program is gone and whose app is gone too. An installed owner
+    /// may put the program back (Zoom reinstalls its daemon on demand), and
+    /// removal refuses such a job, so listing it would offer a dead end. When
+    /// only the vendor is still installed the job is listed as uncertain.
+    nonisolated static func orphanedJob(
+        url: URL, scope: OrphanItem.Scope, inventory: AppManager.InstalledInventory,
+        applicationExists: (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+    ) -> OrphanItem? {
+        guard var item = classifyPlist(url: url, scope: scope),
+              !isOwned(item.label, inventory: inventory, applicationExists: applicationExists),
+              !plistHasInstalledOwner(url, inventory: inventory, applicationExists: applicationExists)
+        else { return nil }
+        if let vendor = AppManager.vendorToken(of: item.label.lowercased()), inventory.vendors.contains(vendor) {
+            item.uncertain = true
+        }
+        return item
+    }
 
     nonisolated static func classifyPlist(url: URL, scope: OrphanItem.Scope) -> OrphanItem? {
         guard let identity = FileSnapshot(at: url), identity.isRegularFile else { return nil }
