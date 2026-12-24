@@ -1300,3 +1300,6 @@
 "monitor.history.openOnly" = "Recorded only while Monitor is open";
 "monitor.history.gpu" = "Recorded while Monitor is open or GPU load is in the menu bar";
 "monitor.history.battery" = "No history is kept for the battery";
+"history.source.privacy" = "Privacy";
+"history.source.snapshots" = "Snapshots";
+"outcome.snapshotsFmt" = "Deleted: %@";

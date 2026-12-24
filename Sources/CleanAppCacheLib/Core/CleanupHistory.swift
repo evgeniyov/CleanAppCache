@@ -7,6 +7,7 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
     public enum Source: String, Codable, Sendable, CaseIterable {
         case smartCleanup, systemJunk, largeFiles, duplicates, developer
         case uninstaller, leftovers, trash, orphans
+        case privacy, snapshots
 
         /// Localization key for the section name.
         public var labelKey: String { "history.source.\(rawValue)" }
@@ -23,6 +24,8 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
             case .leftovers: return "questionmark.folder"
             case .trash: return "trash"
             case .orphans: return "link.badge.plus"
+            case .privacy: return "hand.raised"
+            case .snapshots: return "clock.arrow.circlepath"
             }
         }
     }
@@ -38,6 +41,9 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
     /// so counting them as freed here would count the same bytes twice.
     public let trashedBytes: UInt64
     public let report: Report?
+    /// The browser a Privacy cleanup ran in. Never sites or file paths: the
+    /// journal must not keep what the user has just erased.
+    public let browser: String?
 
     /// The outcome at the end of the operation. The journal's running totals
     /// can change later if the user puts items back from the Trash.
@@ -58,7 +64,8 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
     }
 
     public init(date: Date = Date(), source: Source, itemCount: Int,
-                freedBytes: UInt64, trashedBytes: UInt64 = 0, report: Report? = nil) {
+                freedBytes: UInt64, trashedBytes: UInt64 = 0, report: Report? = nil,
+                browser: String? = nil) {
         self.id = UUID()
         self.date = date
         self.source = source
@@ -66,16 +73,18 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
         self.freedBytes = freedBytes
         self.trashedBytes = trashedBytes
         self.report = report
+        self.browser = browser
     }
 
     /// The same record with its Trash moves taken back — what an Undo leaves.
     func restoringTrashMoves(bytes: UInt64, count: Int) -> CleanupRecord {
         CleanupRecord(id: id, date: date, source: source, itemCount: max(0, itemCount - max(0, count)),
-                      freedBytes: freedBytes, trashedBytes: trashedBytes - min(bytes, trashedBytes), report: report)
+                      freedBytes: freedBytes, trashedBytes: trashedBytes - min(bytes, trashedBytes), report: report,
+                      browser: browser)
     }
 
     private init(id: UUID, date: Date, source: Source, itemCount: Int,
-                 freedBytes: UInt64, trashedBytes: UInt64, report: Report?) {
+                 freedBytes: UInt64, trashedBytes: UInt64, report: Report?, browser: String?) {
         self.id = id
         self.date = date
         self.source = source
@@ -83,6 +92,7 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
         self.freedBytes = freedBytes
         self.trashedBytes = trashedBytes
         self.report = report
+        self.browser = browser
     }
 
     /// Records written before `trashedBytes` existed decode with zero. Their
@@ -96,6 +106,7 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
         freedBytes = try container.decode(UInt64.self, forKey: .freedBytes)
         trashedBytes = try container.decodeIfPresent(UInt64.self, forKey: .trashedBytes) ?? 0
         report = try? container.decodeIfPresent(Report.self, forKey: .report)
+        browser = try? container.decodeIfPresent(String.self, forKey: .browser)
     }
 
     public var formattedFreed: String {
@@ -151,10 +162,10 @@ public final class CleanupHistory: ObservableObject {
     @discardableResult
     public func log(_ source: CleanupRecord.Source, items: Int,
                     freedBytes: UInt64 = 0, trashedBytes: UInt64 = 0,
-                    report: CleanupRecord.Report? = nil) -> UUID? {
+                    report: CleanupRecord.Report? = nil, browser: String? = nil) -> UUID? {
         guard items > 0 || freedBytes > 0 || trashedBytes > 0 else { return nil }
         let record = CleanupRecord(source: source, itemCount: items,
-                                   freedBytes: freedBytes, trashedBytes: trashedBytes, report: report)
+                                   freedBytes: freedBytes, trashedBytes: trashedBytes, report: report, browser: browser)
         records.insert(record, at: 0)
         if records.count > Self.maxRecords {
             records.removeLast(records.count - Self.maxRecords)

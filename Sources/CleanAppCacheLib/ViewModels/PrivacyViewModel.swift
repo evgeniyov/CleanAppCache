@@ -14,6 +14,7 @@ public final class PrivacyViewModel: ObservableObject {
     private let invalidateStorage: @Sendable ([URL]) async -> Void
     private let isRunning: (String) -> Bool
     private let requestQuit: (String) -> Void
+    private let history: CleanupHistory
 
     public convenience init() {
         self.init(scan: { await PrivacyManager.shared.scan() },
@@ -23,17 +24,20 @@ public final class PrivacyViewModel: ObservableObject {
                       NSWorkspace.shared.runningApplications.first {
                           $0.bundleIdentifier == bundleID && !$0.isTerminated
                       }?.terminate()
-                  })
+                  },
+                  history: .shared)
     }
 
     init(scan: @escaping @Sendable () async -> [BrowserEntry],
          invalidateStorage: @escaping @Sendable ([URL]) async -> Void,
          isRunning: @escaping (String) -> Bool,
-         requestQuit: @escaping (String) -> Void) {
+         requestQuit: @escaping (String) -> Void,
+         history: CleanupHistory) {
         self.scanBrowsers = scan
         self.invalidateStorage = invalidateStorage
         self.isRunning = isRunning
         self.requestQuit = requestQuit
+        self.history = history
     }
 
     public func scan() {
@@ -73,7 +77,10 @@ public final class PrivacyViewModel: ObservableObject {
             var ready = entry
             ready.isRunning = false
             let (freed, failed, cleared) = await manager.clearHistory(for: ready)
-            if cleared > 0 { changed += entry.allFiles }
+            if cleared > 0 {
+                changed += entry.allFiles
+                history.log(.privacy, items: cleared, freedBytes: freed, browser: entry.name)
+            }
 
             let size = freed > 0 ? loc.f("privacy.freedFmt", Fmt.bytes(freed)) : nil
             if cleared > 0 && failed > 0 {

@@ -66,7 +66,7 @@ struct FreeSpaceHistoryView: View {
                             ForEach(events) { event in
                                 HStack {
                                     Image(systemName: event.source.icon).foregroundStyle(Palette.warningText)
-                                    Text(loc.s(event.source.labelKey))
+                                    Text(event.title)
                                     Spacer()
                                     Text(loc.date(event.date) + " " + Fmt.clock(event.date))
                                         .foregroundStyle(Palette.textSecondary)

@@ -343,7 +343,7 @@ public struct OverviewView: View {
                         HStack(spacing: 10) {
                             CategorySwatch(color: record.source.sectionColor, size: 8)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(loc.s(record.source.labelKey))
+                                Text(record.title)
                                     .font(Typo.body)
                                     .foregroundStyle(Palette.textPrimary)
                                 Text(loc.dateTime(record.date))
@@ -373,6 +373,7 @@ public struct OverviewView: View {
     }
 
     private func recordAmount(_ record: CleanupRecord) -> String {
+        if record.source == .snapshots { return record.snapshotOutcome }
         if record.freedBytes > 0 {
             return loc.f("outcome.freedFmt", Fmt.bytes(record.freedBytes))
         }

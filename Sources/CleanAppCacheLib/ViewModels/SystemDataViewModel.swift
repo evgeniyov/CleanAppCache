@@ -20,14 +20,18 @@ public final class SystemDataViewModel: ObservableObject {
 
     private let manager: SystemDataManager
     private let scanSystemData: @Sendable () async -> SystemDataManager.ScanOutcome
+    private let history: CleanupHistory
 
     public convenience init() {
-        self.init(manager: .shared, scan: { await SystemDataManager.shared.scan() })
+        self.init(manager: .shared, scan: { await SystemDataManager.shared.scan() },
+                  history: .shared)
     }
 
-    init(manager: SystemDataManager, scan: @escaping @Sendable () async -> SystemDataManager.ScanOutcome) {
+    init(manager: SystemDataManager, scan: @escaping @Sendable () async -> SystemDataManager.ScanOutcome,
+         history: CleanupHistory) {
         self.manager = manager
         self.scanSystemData = scan
+        self.history = history
     }
 
     public func scan() {
@@ -54,6 +58,7 @@ public final class SystemDataViewModel: ObservableObject {
                 show(failure)
             } else {
                 snapshots.removeAll { $0.id == snapshot.id }
+                history.log(.snapshots, items: 1)
                 ToastCenter.shared.success(Localizer.shared.s("sysdata.snapshotDeleted"))
             }
             isDeletingSnapshot = false
@@ -65,7 +70,11 @@ public final class SystemDataViewModel: ObservableObject {
         guard !isBusy, !snapshots.isEmpty else { return }
         isDeletingSnapshot = true
         Task {
-            if let failure = await manager.thinAllSnapshots() {
+            // The list on screen can be hours old, and macOS expires snapshots
+            // on its own; those must not count as removed by the app.
+            let before = await manager.listSnapshots()
+            let failure = await manager.thinAllSnapshots()
+            if let failure {
                 show(failure)
             } else {
                 ToastCenter.shared.success(Localizer.shared.s("sysdata.thinDone"))
@@ -73,6 +82,12 @@ public final class SystemDataViewModel: ObservableObject {
             // Keep all actions blocked until Time Machine's updated list is published.
             isScanning = true
             await refresh()
+            // tmutil does not say what it removed, so only two readable lists
+            // give a count worth recording.
+            if failure == nil, let before, !snapshotsUnreadable {
+                let left = Set(snapshots.map(\.id))
+                history.log(.snapshots, items: before.filter { !left.contains($0.id) }.count)
+            }
             isDeletingSnapshot = false
         }
     }

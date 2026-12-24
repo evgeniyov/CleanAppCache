@@ -124,6 +124,8 @@ final class PrivacyClearTests: XCTestCase {
 final class PrivacyViewModelClearTests: XCTestCase {
     private let fm = FileManager.default
     private var root: URL!
+    /// Never the shared journal: it is the user's own file.
+    private lazy var history = CleanupHistory(directory: root.appendingPathComponent("journal"))
 
     override func setUpWithError() throws {
         root = fm.temporaryDirectory.appendingPathComponent("privacy-vm-\(UUID().uuidString)")
@@ -154,13 +156,19 @@ final class PrivacyViewModelClearTests: XCTestCase {
             return []
         }, invalidateStorage: { urls in
             XCTAssertEqual(Set(urls), Set([firstURL, secondURL]))
-        }, isRunning: { _ in false }, requestQuit: { _ in XCTFail("No browser should be asked to quit") })
+        }, isRunning: { _ in false }, requestQuit: { _ in XCTFail("No browser should be asked to quit") },
+           history: history)
 
         let accepted = await vm.clearHistory(for: [first, second], authorizedToQuit: [])
 
         XCTAssertTrue(accepted)
         let scans = await probe.scans
         XCTAssertEqual(scans, 1)
+        let journal = CleanupHistory(directory: root.appendingPathComponent("journal"))
+        XCTAssertEqual(journal.records.map(\.source), [.privacy, .privacy])
+        XCTAssertEqual(journal.records.map(\.browser), ["Fixture", "Fixture"])
+        XCTAssertEqual(journal.records.map(\.itemCount), [1, 1])
+        XCTAssertTrue(journal.records.allSatisfy { $0.freedBytes > 0 })
         XCTAssertFalse(vm.isClearing)
         XCTAssertFalse(vm.isScanning)
         XCTAssertEqual(ToastCenter.shared.toasts.filter { !before.contains($0.id) }.map(\.style),
@@ -177,7 +185,7 @@ final class PrivacyViewModelClearTests: XCTestCase {
                                   isRunning: { running.contains($0) }, requestQuit: {
             quitRequests.append($0)
             running.remove($0)
-        })
+        }, history: history)
 
         await vm.clearHistory(for: [newlyRunning, authorized], authorizedToQuit: [authorized.id])
 
@@ -192,13 +200,14 @@ final class PrivacyViewModelClearTests: XCTestCase {
     func testScanningViewModelRejectsClear() async throws {
         let (target, url) = try entry(id: "com.cacfixture.browser")
         let vm = PrivacyViewModel(scan: { [] }, invalidateStorage: { _ in },
-                                  isRunning: { _ in false }, requestQuit: { _ in XCTFail() })
+                                  isRunning: { _ in false }, requestQuit: { _ in XCTFail() }, history: history)
         vm.isScanning = true
 
         let accepted = await vm.clearHistory(for: [target], authorizedToQuit: [])
 
         XCTAssertFalse(accepted)
         XCTAssertTrue(fm.fileExists(atPath: url.path))
+        XCTAssertTrue(history.records.isEmpty)
     }
 
     private actor ScanProbe {

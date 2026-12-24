@@ -1301,3 +1301,6 @@
 "monitor.history.openOnly" = "Записывается, только пока открыт Монитор";
 "monitor.history.gpu" = "Записывается, пока открыт Монитор или GPU есть в строке меню";
 "monitor.history.battery" = "История батареи не ведётся";
+"history.source.privacy" = "Приватность";
+"history.source.snapshots" = "Снапшоты";
+"outcome.snapshotsFmt" = "Удалено: %@";

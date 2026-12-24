@@ -282,7 +282,7 @@ public struct HistoryPane: View {
         // The columns are the only place the per-cleanup figures exist, so each
         // one reads out its own value rather than being decorative.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(day) · \(loc.s(record.source.labelKey)) · \(outcome(record))"))
+        .accessibilityLabel(Text("\(day) · \(record.title) · \(outcome(record))"))
         .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -360,7 +360,7 @@ public struct HistoryPane: View {
                         height: rowHeight,
                         isSelected: isPicked,
                         selectionColor: Palette.pickedRow,
-                        accessibility: "\(when) · \(loc.s(record.source.labelKey)) · \(outcome(record))",
+                        accessibility: "\(when) · \(record.title) · \(outcome(record))",
                         action: { picked = record.id }) {
             if spec.column("when") != nil {
                 Text(when)
@@ -373,7 +373,7 @@ public struct HistoryPane: View {
             HStack(spacing: 9) {
                 CategorySwatch(color: record.source.sectionColor, size: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(loc.s(record.source.labelKey))
+                    Text(record.title)
                         .font(Typo.body)
                         .foregroundStyle(Palette.textPrimary)
                         .lineLimit(1)
@@ -427,7 +427,7 @@ public struct HistoryPane: View {
 
     private func operationReport(_ record: CleanupRecord) -> some View {
         ScreenBody {
-            ScreenHeader(title: loc.s(record.source.labelKey), subtitle: loc.dateTime(record.date))
+            ScreenHeader(title: record.title, subtitle: loc.dateTime(record.date))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(outcome(record))
@@ -509,8 +509,7 @@ public struct HistoryPane: View {
                 .font(Typo.cardTitle)
                 .foregroundStyle(Palette.textPrimary)
 
-            // Eight sections can log cleanups, which is more than a short window
-            // fits. The list takes the slack and scrolls; the verdict and the
+            // More sections can log cleanups than a short window fits. The list takes the slack and scrolls; the verdict and the
             // button stay pinned to the bottom of the card.
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
@@ -623,8 +622,11 @@ public struct HistoryPane: View {
     // MARK: Figures
 
     private var averageFreed: UInt64 {
-        guard !history.records.isEmpty else { return 0 }
-        return history.totalFreedBytes / UInt64(history.records.count)
+        // tmutil reports no size, so a snapshot record would count as a cleanup
+        // that freed nothing.
+        let measured = history.records.filter { $0.source != .snapshots }.count
+        guard measured > 0 else { return 0 }
+        return history.totalFreedBytes / UInt64(measured)
     }
 
     /// What one cleanup did to the disk, in words: freed, moved to the Trash,
@@ -633,6 +635,7 @@ public struct HistoryPane: View {
     private func outcome(_ record: CleanupRecord) -> String {
         let freed = record.freedBytes
         let trashed = record.trashedBytes
+        if record.source == .snapshots { return record.snapshotOutcome }
         if freed > 0, trashed > 0 {
             return loc.f("outcome.bothFmt", Fmt.bytes(freed), Fmt.bytes(trashed))
         }
@@ -672,6 +675,8 @@ public struct HistoryPane: View {
         case .orphans:              return .orphans
         case .largeFiles:           return .largeFiles
         case .duplicates:           return .duplicates
+        case .privacy:              return .privacy
+        case .snapshots:            return .systemData
         }
     }
 }
@@ -692,7 +697,22 @@ extension CleanupRecord.Source {
         case .largeFiles:              return StorageCategory.pictures.color     // #3F8A6B
         case .duplicates:              return StorageCategory.userLogs.color     // #B08A3F
         case .uninstaller, .leftovers, .orphans: return StorageCategory.desktop.color // #9A9AA2
+        case .privacy:                 return StorageCategory.mailMessages.color
+        case .snapshots:               return StorageCategory.systemData.color
         }
+    }
+}
+
+extension CleanupRecord {
+    /// The section, with the browser for a Privacy cleanup.
+    @MainActor var title: String {
+        let section = Localizer.shared.s(source.labelKey)
+        return browser.map { "\(section) · \($0)" } ?? section
+    }
+
+    /// Snapshots have a count but no size: tmutil reports none.
+    @MainActor var snapshotOutcome: String {
+        Localizer.shared.f("outcome.snapshotsFmt", Fmt.plural("plural.snapshots", itemCount))
     }
 }
 
