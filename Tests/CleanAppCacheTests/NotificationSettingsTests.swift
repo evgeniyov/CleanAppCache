@@ -27,6 +27,18 @@ final class NotificationSettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testDeniedPermissionIsReportedAndClearsOnceRestored() {
+        var denied = true
+        let manager = NotificationManager(deliver: { _, _ in }, readDenied: { $0(denied) })
+        XCTAssertFalse(manager.isDenied, "Nothing is claimed before macOS answers")
+        manager.refreshAuthorization()
+        XCTAssertTrue(manager.isDenied)
+        denied = false
+        manager.refreshAuthorization()
+        XCTAssertFalse(manager.isDenied)
+    }
+
+    @MainActor
     func testHealthyOrUnknownCapacityDoesNotNotify() throws {
         let suite = "NotificationSettingsTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -7,12 +7,16 @@ import UserNotifications
 // Throttles monitor and low-disk-space alerts.
 
 @MainActor
-public final class NotificationManager {
+public final class NotificationManager: ObservableObject {
     public static let shared = NotificationManager()
     public static let lowDiskEnabledKey = "notifications.lowDiskEnabled"
     private let defaults: UserDefaults
     typealias Submission = (UNNotificationRequest, @escaping @MainActor @Sendable (Bool) -> Void) -> Void
     private let deliver: Submission
+    typealias DenialCheck = (@escaping @MainActor @Sendable (Bool) -> Void) -> Void
+    private let readDenied: DenialCheck
+    /// macOS blocks this app's notifications, so an enabled alert never arrives.
+    @Published public private(set) var isDenied = false
     private var pending: Set<String> = []
 
     init(defaults: UserDefaults = .standard,
@@ -21,9 +25,19 @@ public final class NotificationManager {
                  let succeeded = error == nil
                  Task { @MainActor in completion(succeeded) }
              }
+         },
+         readDenied: @escaping DenialCheck = { completion in
+             // The notification center raises an exception in a process that
+             // does not run from an app bundle (`swift run`, tests).
+             guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+             UNUserNotificationCenter.current().getNotificationSettings { settings in
+                 let denied = settings.authorizationStatus == .denied
+                 Task { @MainActor in completion(denied) }
+             }
          }) {
         self.defaults = defaults
         self.deliver = deliver
+        self.readDenied = readDenied
     }
 
     private static let lowDiskCooldownKey   = "NotificationManager.lastLowDisk"
@@ -35,7 +49,17 @@ public final class NotificationManager {
     public func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(
             options: [.alert, .sound]
-        ) { _, _ in }
+        ) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshAuthorization() }
+        }
+    }
+
+    /// The permission changes outside the app, so Settings re-reads it.
+    public func refreshAuthorization() {
+        readDenied { [weak self] denied in
+            guard let self, self.isDenied != denied else { return }
+            self.isDenied = denied
+        }
     }
 
     // MARK: - Generic throttled notification

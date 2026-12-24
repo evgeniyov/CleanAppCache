@@ -94,6 +94,7 @@ public struct SettingsView: View {
     @EnvironmentObject private var themeManager: ThemeManager
     @ObservedObject private var loginItems = LoginItemsManager.shared
     @ObservedObject private var history = CleanupHistory.shared
+    @ObservedObject private var notifications = NotificationManager.shared
     @ObservedObject private var cleanup = AppState.shared.dashboardViewModel
 
     // These survive a relaunch (the menu-bar style lives in `MenuBarCard`).
@@ -127,7 +128,14 @@ public struct SettingsView: View {
         .background(Palette.background)
         // The status can change outside the app (System Settings → Login Items),
         // so re-read it whenever this screen comes back into view.
-        .onAppear { loginItems.refresh() }
+        .onAppear {
+            loginItems.refresh()
+            notifications.refreshAuthorization()
+        }
+        // Coming back from System Settings does not make the screen appear again.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            notifications.refreshAuthorization()
+        }
         .confirmationDialog(
             loc.s("settings.resetCaches.confirmTitle"),
             isPresented: $showResetCachesConfirm, titleVisibility: .visible
@@ -283,21 +291,39 @@ public struct SettingsView: View {
         }
     }
 
+    /// An enabled alert that macOS will not deliver.
+    private func isBlocked(_ enabled: Bool) -> Bool { enabled && notifications.isDenied }
+
+    private var notificationSettingsButton: some View {
+        Button(loc.s("security.openSettings")) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        .buttonStyle(WarningButtonStyle(height: 26))
+    }
+
     private var alertsCard: some View {
         SettingToggleCard(title: loc.s("settings.alerts.enable"),
-                          detail: loc.s("settings.alerts.desc"),
-                          isOn: alertsEnabled) {
+                          detail: loc.s(isBlocked(alertsEnabled) ? "settings.alerts.blocked" : "settings.alerts.desc"),
+                          isOn: alertsEnabled,
+                          toggle: {
             alertsEnabled.toggle()
-            if alertsEnabled { NotificationManager.shared.requestAuthorization() }
+            if alertsEnabled { notifications.requestAuthorization() }
+        }) {
+            if isBlocked(alertsEnabled) { notificationSettingsButton }
         }
     }
 
     private var lowDiskAlertsCard: some View {
         SettingToggleCard(title: loc.s("settings.lowDisk.enable"),
-                          detail: loc.s("settings.lowDisk.desc"),
-                          isOn: lowDiskAlertsEnabled) {
+                          detail: loc.s(isBlocked(lowDiskAlertsEnabled) ? "settings.alerts.blocked" : "settings.lowDisk.desc"),
+                          isOn: lowDiskAlertsEnabled,
+                          toggle: {
             lowDiskAlertsEnabled.toggle()
-            if lowDiskAlertsEnabled { NotificationManager.shared.requestAuthorization() }
+            if lowDiskAlertsEnabled { notifications.requestAuthorization() }
+        }) {
+            if isBlocked(lowDiskAlertsEnabled) { notificationSettingsButton }
         }
     }
 
