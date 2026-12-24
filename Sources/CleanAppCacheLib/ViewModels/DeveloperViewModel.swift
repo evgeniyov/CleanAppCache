@@ -168,7 +168,7 @@ public final class DeveloperViewModel: ObservableObject {
     private func presentRemovalFailures(_ result: DeletionService.Result?) {
         guard let result else { return }
         RemovalReport.present(failed: result.failed, obstacles: result.obstacles,
-                              escalation: result.escalation, permanent: true)
+                              escalation: result.escalation, permanent: true, blockers: result.blockers)
         if !result.blocked.isEmpty {
             ToastCenter.shared.error(Localizer.shared.f("guard.blockedFmt",
                 RemovalReport.explanation(nil, urls: result.blocked)))

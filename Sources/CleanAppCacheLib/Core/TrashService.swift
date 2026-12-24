@@ -53,6 +53,8 @@ public enum TrashService {
         /// was one.
         public let escalation: EscalationOutcome?
         public var freedBytes: UInt64
+        /// Names of the running processes that kept an `.inUse` URL in place.
+        var blockers: [URL: String] = [:]
 
         public var count: Int { trashed.count }
         public var formattedFreed: String {
@@ -455,7 +457,7 @@ public enum TrashService {
             ))
         }
         RemovalReport.present(failed: result.failed, obstacles: result.obstacles,
-                              escalation: result.escalation, permanent: false)
+                              escalation: result.escalation, permanent: false, blockers: result.blockers)
         // Without this a batch that PathGuard refused in full produced no toast
         // at all: the button appeared to do nothing, with no explanation.
         if !result.blocked.isEmpty {

@@ -495,6 +495,7 @@ public struct HistoryPane: View {
         case .systemProtected: return loc.f("removal.systemFmt", items)
         case .locked: return loc.f("removal.lockedFmt", items)
         case .inUse: return loc.f("removal.inUseFmt", items)
+        case .unverified: return loc.f("removal.unverifiedFmt", items)
         case .changedSinceScan: return loc.f("removal.changedSinceScanFmt", items)
         case .other: return loc.f("toast.deleteFailedFmt", count)
         }

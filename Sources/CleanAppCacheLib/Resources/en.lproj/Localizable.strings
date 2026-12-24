@@ -354,7 +354,7 @@
 "removal.lockedFmt" = "Locked: %@";
 "removal.lockedHint" = "Clear “Locked” in the Get Info window, then try again.";
 "removal.inUseFmt" = "In use: %@";
-"removal.inUseHint" = "Another app holds them open. Quit it and try again.";
+"removal.inUseHint" = "Another app holds them open or changed them within the last hour. Quit it or try again later.";
 "trash.nothingRestored" = "Couldn't restore";
 
 /* Login Items */
@@ -1274,3 +1274,7 @@
 "startup.appMissingSameName" = "App not found. Several items share this name, remove it in System Settings";
 "startup.settingsNote" = "Some items that apps add themselves appear only in System Settings.";
 "startup.openSettings" = "Open Login Items";
+/* cleanup */
+"removal.inUseByFmt" = "Running now: %@. Quit it and try again.";
+"removal.unverifiedFmt" = "Could not check: %@";
+"removal.unverifiedHint" = "The app could not confirm that nothing is using them, so they were kept.";

@@ -116,6 +116,48 @@ final class DevCleanManagerTests: XCTestCase {
         }
     }
 
+    // MARK: - Activity reports
+
+    func testBusyAndUnverifiedFoldersGetDifferentReasons() async throws {
+        let busy = temp.appendingPathComponent("busy")
+        let unknown = temp.appendingPathComponent("unknown")
+        for url in [busy, unknown] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let manager = DevCleanManager(
+            activity: { $0.lastPathComponent == "busy" ? .busy(process: "node") : .unverified }, uvIsInUse: { false },
+            uvCleaner: UvCacheCleaner(home: temp, environment: [:], discoverExecutable: false))
+
+        let result = await manager.clean(items: [busy, unknown].map {
+            DevJunkItem(definitionID: "npm", url: $0, size: 1, safe: true)
+        })
+
+        XCTAssertEqual(result.failed, 2)
+        let report = await manager.lastRemovalResult
+        XCTAssertEqual(report?.obstacles, [busy: .inUse, unknown: .unverified])
+        XCTAssertEqual(report?.blockers, [busy: "node"])
+    }
+
+    func testProcessNamesComeFromCommandLinesWithoutArguments() {
+        let listing = "12 /opt/homebrew/bin/node /x/server.js --token secret\n99 swift build\n7 /usr/bin/vim node.txt\n"
+        XCTAssertEqual(AppActivityGuard.processNames(in: listing, matching: ["node", "swift", "clang"]), ["node", "swift"])
+    }
+
+    func testFolderAboveTheOldLimitIsVerified() throws {
+        for index in 0..<5_200 {
+            FileManager.default.createFile(atPath: temp.appendingPathComponent("f\(index)").path, contents: nil)
+        }
+        let old = Date(timeIntervalSinceNow: -7200)
+        for index in 0..<5_200 {
+            try FileManager.default.setAttributes([.modificationDate: old],
+                                                  ofItemAtPath: temp.appendingPathComponent("f\(index)").path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: temp.path)
+        XCTAssertNil(Scanner.recentSkipReason(temp, within: 3600))
+        try Data("x".utf8).write(to: temp.appendingPathComponent("f5199"))
+        XCTAssertEqual(Scanner.recentSkipReason(temp, within: 3600), .recent)
+    }
+
     // MARK: - Project search
 
     func testProjectSearchSkipsHiddenTopLevelFoldersLibraryAndApplications() async throws {

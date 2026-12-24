@@ -22,6 +22,8 @@ public enum RemovalObstacle: String, Codable, Sendable, CaseIterable {
     case locked
     /// A running process holds it.
     case inUse
+    /// Nothing proves that no process is using it: the activity check could not finish.
+    case unverified
     /// The selected object or its eligibility changed after scanning.
     case changedSinceScan
     case other

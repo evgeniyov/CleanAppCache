@@ -11,7 +11,8 @@ import AppKit
 public enum RemovalReport {
 
     public static func present(failed: [URL], obstacles: [URL: RemovalObstacle],
-                               escalation: EscalationOutcome?, permanent: Bool) {
+                               escalation: EscalationOutcome?, permanent: Bool,
+                               blockers: [URL: String] = [:]) {
         guard !failed.isEmpty else { return }
         let loc = Localizer.shared
         var groups: [RemovalObstacle: [URL]] = [:]
@@ -52,11 +53,20 @@ public enum RemovalReport {
                     action: { reveal(urls) }
                 ))
             case .inUse:
+                let names = Set(urls.compactMap { blockers[$0] }).sorted().joined(separator: ", ")
                 ToastCenter.shared.show(Toast(
                     style: .warning,
                     title: loc.f("removal.inUseFmt", count),
-                    message: explanation(loc.s("removal.inUseHint"), urls: urls),
+                    message: explanation(names.isEmpty ? loc.s("removal.inUseHint") : loc.f("removal.inUseByFmt", names),
+                                         urls: urls),
                     duration: 9
+                ))
+            case .unverified:
+                ToastCenter.shared.show(Toast(
+                    style: .warning,
+                    title: loc.f("removal.unverifiedFmt", count),
+                    message: explanation(loc.s("removal.unverifiedHint"), urls: urls),
+                    duration: 12
                 ))
             case .changedSinceScan:
                 ToastCenter.shared.show(Toast(

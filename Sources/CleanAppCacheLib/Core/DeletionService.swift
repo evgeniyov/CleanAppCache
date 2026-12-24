@@ -106,6 +106,8 @@ public enum DeletionService {
         /// How the administrator step ended, when there was one.
         public let escalation: EscalationOutcome?
         public var freedBytes: UInt64
+        /// Names of the running processes that kept an `.inUse` URL in place.
+        var blockers: [URL: String] = [:]
 
         public var formattedFreed: String {
             Fmt.bytes(Int64(freedBytes))

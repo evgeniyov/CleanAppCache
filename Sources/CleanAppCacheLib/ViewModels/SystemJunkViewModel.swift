@@ -101,6 +101,7 @@ public final class SystemJunkViewModel: ObservableObject {
         var obstacles: [URL: RemovalObstacle] = [:]
         var protectedEntries: [URL: [SystemJunkEntry]] = [:]
         var escalation: EscalationOutcome?
+        var blockers: [URL: String] = [:]
 
         for entry in toClean {
             currentScan = entry.category.rawValue
@@ -111,6 +112,7 @@ public final class SystemJunkViewModel: ObservableObject {
             trashed += result.trashed
             failed += result.failed
             blocked += result.blocked
+            blockers.merge(result.blockers) { _, new in new }
             for url in result.failed {
                 obstacles[url] = result.obstacles[url]
                 if result.obstacles[url] == .needsAdmin { protectedEntries[url, default: []].append(entry) }
@@ -197,9 +199,10 @@ public final class SystemJunkViewModel: ObservableObject {
         let touchedCount = toClean.filter { entry in entry.urls.contains { movedPaths.contains($0) } }.count
         let record = CleanupHistory.shared.log(.systemJunk, items: touchedCount, trashedBytes: totalTrashed)
 
-        let summary = TrashService.Result(trashed: trashed, failed: failed, blocked: blocked,
+        var summary = TrashService.Result(trashed: trashed, failed: failed, blocked: blocked,
                                           obstacles: obstacles, escalation: escalation,
                                           freedBytes: totalTrashed)
+        summary.blockers = blockers
         TrashService.presentToast(summary) { [weak self] in
             let n = TrashService.restore(trashed, recordingUndoOf: record)
             TrashService.presentRestore(n)

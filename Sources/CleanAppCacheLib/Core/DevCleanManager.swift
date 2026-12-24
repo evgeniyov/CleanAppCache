@@ -89,18 +89,24 @@ public struct ProjectArtifact: Identifiable, Sendable, DevCleanable {
 
 public actor DevCleanManager {
     public static let shared = DevCleanManager()
-    private let isInUse: @Sendable (URL) -> Bool
+    private let activity: @Sendable (URL) -> AppActivityGuard.DeveloperActivity
     private let uvIsInUse: @Sendable () -> Bool
     private let uvCleaner: UvCacheCleaner
     private(set) var uvFailureKey: String?
     private(set) var lastRemovalResult: DeletionService.Result?
     private var observedUvRoots: Set<URL> = []
-    init(isInUse: @escaping @Sendable (URL) -> Bool = { AppActivityGuard.developerIsInUse($0) },
+    init(activity: @escaping @Sendable (URL) -> AppActivityGuard.DeveloperActivity = { AppActivityGuard.developerActivity($0) },
          uvIsInUse: @escaping @Sendable () -> Bool = { AppActivityGuard.uvIsInUse() },
          uvCleaner: UvCacheCleaner = UvCacheCleaner()) {
-        self.isInUse = isInUse
+        self.activity = activity
         self.uvIsInUse = uvIsInUse
         self.uvCleaner = uvCleaner
+    }
+
+    init(isInUse: @escaping @Sendable (URL) -> Bool,
+         uvIsInUse: @escaping @Sendable () -> Bool = { AppActivityGuard.uvIsInUse() },
+         uvCleaner: UvCacheCleaner = UvCacheCleaner()) {
+        self.init(activity: { isInUse($0) ? .busy(process: nil) : .idle }, uvIsInUse: uvIsInUse, uvCleaner: uvCleaner)
     }
 
     struct Definition: Sendable {
@@ -412,7 +418,7 @@ public actor DevCleanManager {
         let uvItems = items.filter { $0.definitionID == UvCacheCleaner.definitionID }
         var result = await remove(items.filter { $0.definitionID != UvCacheCleaner.definitionID })
         for item in Self.outermost(uvItems, url: { $0.url }) {
-            let outcome = uvCleaner.clean(item, isInUse: { isInUse($0) || uvIsInUse() })
+            let outcome = uvCleaner.clean(item, isInUse: { activity($0) != .idle || uvIsInUse() })
             if outcome.succeeded {
                 result.cleaned.append(contentsOf: uvItems.filter { $0.url == item.url }.map(\.id))
                 result.freedBytes += outcome.freedBytes
@@ -441,15 +447,25 @@ public actor DevCleanManager {
         let roots = observedUvRoots.union([location.url])
         let configurationUncertain = location.reasonKey == "dev.uv.configuration"
         var excludedObstacles: [URL: RemovalObstacle] = [:]
+        var blockers: [URL: String] = [:]
         let targets = outermost.filter { item in
             if configurationUncertain || !isEligible(item.url)
                 || item.removalIdentity?.matches(item.url) != true {
                 excludedObstacles[item.url] = .changedSinceScan
                 return false
             }
-            if roots.contains(where: { Self.overlaps(item.url, $0) })
-                || UvCacheCleaner.containsCacheOrUnverified(item.url) || isInUse(item.url) {
+            if roots.contains(where: { Self.overlaps(item.url, $0) }) {
                 excludedObstacles[item.url] = .inUse
+                return false
+            }
+            if UvCacheCleaner.containsCacheOrUnverified(item.url) {
+                excludedObstacles[item.url] = .unverified
+                return false
+            }
+            let state = activity(item.url)
+            if let obstacle = state.obstacle {
+                excludedObstacles[item.url] = obstacle
+                blockers[item.url] = state.process
                 return false
             }
             return true
@@ -464,8 +480,17 @@ public actor DevCleanManager {
                 validationObstacles[url] = .changedSinceScan
                 return false
             }
-            return !isInUse(url) && !roots.contains(where: { Self.overlaps(url, $0) })
-                && !UvCacheCleaner.containsCacheOrUnverified(url)
+            let state = activity(url)
+            if let obstacle = state.obstacle {
+                validationObstacles[url] = obstacle
+                blockers[url] = state.process
+                return false
+            }
+            if UvCacheCleaner.containsCacheOrUnverified(url) {
+                validationObstacles[url] = .unverified
+                return false
+            }
+            return !roots.contains(where: { Self.overlaps(url, $0) })
                 && identities[url]?.matches(url) == true
         })
         let omitted = outermost.filter { !targetIDs.contains($0.id) }
@@ -477,10 +502,12 @@ public actor DevCleanManager {
             else if let reason = validationObstacles[url] { obstacles[url] = reason }
         }
         for url in excluded { obstacles[url] = excludedObstacles[url] ?? .inUse }
-        lastRemovalResult = DeletionService.Result(
+        var report = DeletionService.Result(
             deleted: result.deleted, failed: result.failed + excluded, blocked: result.blocked,
             alreadyGone: result.alreadyGone + alreadyGone, obstacles: obstacles,
             escalation: result.escalation, freedBytes: result.freedBytes)
+        report.blockers = blockers
+        lastRemovalResult = report
         let deletedPaths = Set((result.deleted + result.alreadyGone).map(\.path))
 
         var cleaned: [Item] = []

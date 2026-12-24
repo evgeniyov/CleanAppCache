@@ -207,20 +207,33 @@ public actor SystemJunkManager {
     /// and accounting inside a scratch directory.
     func clean(_ entry: SystemJunkEntry, mover: ((URL) throws -> URL)?) -> TrashService.Result {
         // The caller escalates permission refusals together, in one Finder request.
+        let isDerivedData = entry.category == .xcodeDerivedData
+        var activity: [URL: AppActivityGuard.DeveloperActivity] = [:]
         let validation: (URL) -> Bool = { url in
-            entry.matches(url) && Self.canMoveToTrash(url, category: entry.category) && entry.matches(url)
+            guard entry.matches(url) else { return false }
+            if isDerivedData {
+                let found = AppActivityGuard.developerActivity(url)
+                activity[url] = found
+                return found == .idle && entry.matches(url)
+            }
+            return Self.canMoveToTrash(url, category: entry.category) && entry.matches(url)
         }
-        let result = mover.map { TrashService.trash(entry.urls, validation: validation, mover: $0) }
+        let moved = mover.map { TrashService.trash(entry.urls, validation: validation, mover: $0) }
             ?? TrashService.trash(entry.urls, validation: validation)
-        return Self.classifyChanges(result, entries: [entry])
+        var result = Self.classifyChanges(moved, entries: [entry], activity: activity)
+        result.blockers = activity.compactMapValues(\.process)
+        return result
     }
 
     /// Preserve the activity diagnosis unless the selected filesystem object changed.
-    static func classifyChanges(_ result: TrashService.Result, entries: [SystemJunkEntry]) -> TrashService.Result {
+    static func classifyChanges(_ result: TrashService.Result, entries: [SystemJunkEntry],
+                                activity: [URL: AppActivityGuard.DeveloperActivity] = [:]) -> TrashService.Result {
         var obstacles = result.obstacles
         for url in result.validationRejected {
             if entries.contains(where: { $0.urls.contains(url) && !$0.matches(url) }) {
                 obstacles[url] = .changedSinceScan
+            } else if activity[url] == .unverified {
+                obstacles[url] = .unverified
             }
         }
         return TrashService.Result(trashed: result.trashed, failed: result.failed, blocked: result.blocked,

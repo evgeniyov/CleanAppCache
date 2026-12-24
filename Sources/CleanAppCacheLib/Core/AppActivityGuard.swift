@@ -89,14 +89,44 @@ enum AppActivityGuard {
     /// running uv/uvx command, including caches configured outside the home.
     /// Unknown process state is busy, never permission for a destructive call.
     static func uvIsInUse() -> Bool {
-        processIsRunning(["uv", "uvx"]) != false
+        processActivity(["uv", "uvx"]) != .idle
     }
 
-    static func developerIsInUse(_ url: URL) -> Bool {
+    enum DeveloperActivity: Equatable, Sendable {
+        case idle
+        /// `process` is nil when the only sign is a change within the last hour.
+        case busy(process: String?)
+        /// The check could not finish, so nothing proves the folder is idle.
+        case unverified
+
+        var obstacle: RemovalObstacle? {
+            switch self {
+            case .idle: return nil
+            case .busy: return .inUse
+            case .unverified: return .unverified
+            }
+        }
+
+        var process: String? {
+            if case .busy(let process) = self { return process }
+            return nil
+        }
+    }
+
+    static func developerIsInUse(_ url: URL) -> Bool { developerActivity(url) != .idle }
+
+    static func developerActivity(_ url: URL) -> DeveloperActivity {
         let names = developerProcesses(for: url)
-        guard !names.isEmpty else { return false }
-        if Scanner.touchedRecently(url, within: 3600) { return true }
-        return processIsRunning(names) != false
+        guard !names.isEmpty else { return .idle }
+        // The walk can take seconds, so the processes are read after it.
+        let recent = Scanner.recentSkipReason(url, within: 3600)
+        let processes = processActivity(names)
+        guard processes == .idle else { return processes }
+        switch recent {
+        case nil: return .idle
+        case .recent: return .busy(process: nil)
+        default: return .unverified
+        }
     }
 
     static func developerProcesses(for url: URL) -> Set<String> {
@@ -126,24 +156,37 @@ enum AppActivityGuard {
         }
     }
 
-    /// nil means process enumeration failed; a destructive caller treats that as busy.
-    private static func processIsRunning(_ names: Set<String>) -> Bool? {
+    /// Which of `names` run now. A failed lookup is `unverified`, never `idle`.
+    static func processActivity(_ names: Set<String>) -> DeveloperActivity {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
         // Kernel short names can truncate long helper names such as Docker's.
         // Match executable basenames in full command lines, never a bare substring.
-        task.arguments = ["-f", processPattern(names)]
-        task.standardOutput = FileHandle.nullDevice
+        task.arguments = ["-fl", processPattern(names)]
+        let output = Pipe()
+        task.standardOutput = output
         task.standardError = FileHandle.nullDevice
-        do { try task.run() } catch { return nil }
+        do { try task.run() } catch { return .unverified }
         let watchdog = DispatchWorkItem { if task.isRunning { task.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 3, execute: watchdog)
+        let data = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
         watchdog.cancel()
         switch task.terminationStatus {
-        case 0: return true
-        case 1: return false
-        default: return nil
+        case 0:
+            let running = processNames(in: String(decoding: data, as: UTF8.self), matching: names)
+            return .busy(process: running.isEmpty ? nil : running.joined(separator: ", "))
+        case 1: return .idle
+        default: return .unverified
+        }
+    }
+
+    /// The members of `names` found in `pgrep -fl` lines ("pid command line").
+    /// Only the names leave this function; arguments can hold private data.
+    static func processNames(in listing: String, matching names: Set<String>) -> [String] {
+        let commands = listing.split(separator: "\n").map { $0.drop { $0.isNumber }.drop { $0 == " " } }
+        return names.sorted().filter { name in
+            commands.contains { $0.range(of: processPattern([name]), options: .regularExpression) != nil }
         }
     }
 

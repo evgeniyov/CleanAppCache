@@ -406,14 +406,14 @@ public actor Scanner {
     /// walk looks at the entries themselves and treats a tree too large to
     /// check (`limit` entries) as in use.
     public nonisolated static func touchedRecently(_ url: URL, within window: TimeInterval,
-                                                    limit: Int = 5_000) -> Bool {
+                                                    limit: Int = 200_000) -> Bool {
         recentSkipReason(url, within: window, limit: limit) != nil
     }
 
     /// Unknown contents and traversal limits are conservative skips, not evidence
     /// of a recent write. Cancellation follows the same conservative path.
     nonisolated static func recentSkipReason(_ url: URL, within window: TimeInterval,
-                                             limit: Int = 5_000) -> ScanSkipReason? {
+                                             limit: Int = 200_000) -> ScanSkipReason? {
         guard window > 0 else { return nil }
         let cutoff = Date().addingTimeInterval(-window)
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
